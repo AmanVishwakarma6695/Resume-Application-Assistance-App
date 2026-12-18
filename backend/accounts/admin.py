@@ -11,7 +11,6 @@ today. `account_dirs()` is the hook for per-account directories that later batch
 (MT-15 CLI logins, MT-16 LinkedIn sessions).
 """
 import copy
-import io
 import json
 import logging
 import os
@@ -19,8 +18,8 @@ import shutil
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Iterable
 from datetime import date, datetime, timezone
-from typing import Iterable, Optional
 
 from sqlalchemy import func, select
 
@@ -259,7 +258,7 @@ def _source_values(db, source_id, owner_id) -> dict:
     return out
 
 
-def _effective_value(db, source_id, owner_id, key: str) -> Optional[str]:
+def _effective_value(db, source_id, owner_id, key: str) -> str | None:
     """What the source account reads for `key` (the owner: the install value; a member:
     `resolve_for`, so an 'own' section with no row gives the seeded default, QA F5)."""
     if source_id != owner_id:
@@ -283,7 +282,7 @@ def _owns(db, account_id, key: str) -> bool:
     return mode in (acct_settings.OWN, acct_settings.OWN_ALWAYS)
 
 
-def _remap_resume_value(value: str, resume_map: dict) -> Optional[str]:
+def _remap_resume_value(value: str, resume_map: dict) -> str | None:
     """default_resume_id: 'persona' stays; a copied résumé id becomes the copy's id; any
     other id is dropped (None)."""
     v = (value or "").strip()
@@ -319,7 +318,7 @@ def copy_from(db, source_id, new_id, items: Iterable[str], owner_id) -> dict:
 
         if "resumes" in items:
             n = 0
-            for r in (db.query(Resume).filter(Resume.account_id == source_id, Resume.is_base == True)  # noqa: E712
+            for r in (db.query(Resume).filter(Resume.account_id == source_id, Resume.is_base == True)
                       .order_by(Resume.created_at).all()):
                 new = _clone(r, Resume, new_id, skip=("created_at", "updated_at"),
                              parent_id=None, job_id=None, id=uuid.uuid4())
@@ -444,6 +443,7 @@ def delete_account_rows(db, account_id) -> dict:
     # queued/stale request from restoring a removed login; in-flight calls clean
     # up again on exit. Never mark the owner's default home or another account.
     from pathlib import Path
+
     from backend.accounts.credentials import cli_account_roots
     for root in cli_account_roots():
         # Older local checkouts do not have the runner-manager tombstone helper;
@@ -473,6 +473,7 @@ def forget_account_memory(account_id) -> None:
     PIN cooldown buckets and the last-active throttle. Modules that were never imported hold
     nothing, so they are looked up in sys.modules instead of being imported here."""
     import sys
+
     from backend.accounts import auth as acct_auth
     from backend.accounts.credentials import member_pin_file
     key = str(account_id)
@@ -556,7 +557,7 @@ def build_export(db, account_id, owner_id) -> "tempfile.SpooledTemporaryFile":
         ("tracer_click_events", m.TracerClickEvent), ("activity_log", m.ActivityLog),
         ("llm_call_log", m.LlmCallLog), ("job_runs", m.JobRun), ("scrape_log", m.ScrapeLog),
     ]
-    buf = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024)
+    buf = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024)  # noqa: SIM115
     counts = {}
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf, unscoped():
         account_row = _row(acc, skip=("pin_hash",))
@@ -583,12 +584,12 @@ def build_export(db, account_id, owner_id) -> "tempfile.SpooledTemporaryFile":
             "counts": counts,
             "notes": [
                 "One JSON array per table, rows exactly as stored (ids, timestamps in ISO 8601).",
-                "Résumés and cover letters are included as JSON (json_data) only: their PDFs are "
-                "rendered on demand and never stored, so there are no PDF files to include.",
-                "Secret settings (API keys, passwords, tokens) are redacted as in the Settings "
-                "screen; the owner's settings are the install values.",
-                "CLI logins (Codex and Antigravity homes) are not included; the Claude Code "
-                "token is a secret setting and is redacted.",
+                ("Résumés and cover letters are included as JSON (json_data) only: their PDFs are "
+                "rendered on demand and never stored, so there are no PDF files to include."),
+                ("Secret settings (API keys, passwords, tokens) are redacted as in the Settings "
+                "screen; the owner's settings are the install values."),
+                ("CLI logins (Codex and Antigravity homes) are not included; the Claude Code "
+                "token is a secret setting and is redacted."),
             ],
         }
         zf.writestr("manifest.json", json.dumps(manifest, indent=1, ensure_ascii=False))

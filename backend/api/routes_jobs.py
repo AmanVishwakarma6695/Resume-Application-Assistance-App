@@ -1,24 +1,33 @@
 """Job listing and management endpoints."""
 import logging
-from typing import Annotated, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request
+from typing import Annotated
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
+from sqlalchemy import asc, desc, func, or_
 from sqlalchemy.orm import Session
-from sqlalchemy import desc, asc, func, or_
-from backend.models.db import get_db, Job, find_company_by_name
-from backend.api._input import str_field, uuid_filter
-from backend.scraper._shared.dedup import make_external_id, make_content_hash, mark_ignored
+
+from backend.analyzer.location import apply_location_to_job
 from backend.analyzer.salary_extractor import apply_salary_to_job
 from backend.analyzer.work_arrangement import apply_arrangement_to_job
-from backend.analyzer.location import apply_location_to_job
-from backend.job_monitor import launch_background, JobAlreadyRunningError
+from backend.api._input import str_field, uuid_filter
+from backend.job_monitor import JobAlreadyRunningError, launch_background
+from backend.models.db import Job, find_company_by_name, get_db
+from backend.scraper._shared.dedup import (
+    make_content_hash,
+    make_external_id,
+    mark_ignored,
+)
+from backend.scraper._shared.filters import include_hit
+
 # LinkedIn extension enrichment — see sources/linkedin_extension.py
 from backend.scraper._shared.link_kinds import job_link
 from backend.scraper.sources.linkedin_extension import (
-    enrich as _scrape_linkedin_ids,  # noqa: F401
     _linkedin_import_progress,
 )
-from backend.scraper._shared.filters import include_hit
+from backend.scraper.sources.linkedin_extension import (
+    enrich as _scrape_linkedin_ids,
+)
 
 logger = logging.getLogger("jobnavigator.jobs")
 
@@ -26,7 +35,7 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 
 @router.get("/top-matches")
-def top_matches(limit: Annotated[int, Query(ge=1, le=10)] = 10, db: Session = Depends(get_db)):
+def top_matches(limit: Annotated[int, Query(ge=1, le=10)] = 10, db: Session = Depends(get_db)):  # noqa: B008
     """Return current best jobs using the existing resume scores, never fake scores."""
     from backend.analyzer.score_keys import resume_names
     jobs = (db.query(Job)
@@ -41,19 +50,19 @@ def _score_resume_names(db, job) -> list[str]:
     try:
         from backend.analyzer.cv_scorer import resolve_score_resume_names
         return resolve_score_resume_names(db, job=job)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.warning(f"Could not resolve resume names for job {getattr(job, 'id', '?')}: {e}")
         return []
 
 
 @router.post("/linkedin-import")
-async def linkedin_import(request: Request, db: Session = Depends(get_db)):
+async def linkedin_import(request: Request, db: Session = Depends(get_db)):  # noqa: B008
     """Accept LinkedIn job IDs from the Chrome Extension, scrape via Voyager API in background."""
     # The extension can send a truncated or non-JSON body; a bare request.json()
     # makes that an unhandled JSONDecodeError (R4-T1-13).
     try:
         data = await request.json()
-    except Exception:
+    except Exception:  # noqa: BLE001
         raise HTTPException(status_code=422, detail="Body must be a JSON object")
     if not isinstance(data, dict):
         raise HTTPException(status_code=422, detail="Body must be a JSON object")
@@ -111,27 +120,27 @@ def linkedin_import_progress():
 
 @router.get("")
 def list_jobs(
-    status: Optional[str] = None,
-    company: Optional[str] = None,
-    min_score: Optional[int] = None,
-    max_score: Optional[int] = None,
-    search_id: Optional[str] = None,
-    h1b_verdict: Optional[str] = None,
-    remote: Optional[bool] = None,
-    location: Optional[str] = None,
-    arrangement: Optional[str] = None,
-    link_kind: Optional[str] = None,
-    open_state: Optional[str] = None,
+    status: str | None = None,
+    company: str | None = None,
+    min_score: int | None = None,
+    max_score: int | None = None,
+    search_id: str | None = None,
+    h1b_verdict: str | None = None,
+    remote: bool | None = None,
+    location: str | None = None,
+    arrangement: str | None = None,
+    link_kind: str | None = None,
+    open_state: str | None = None,
     # where the application goes (link_kinds.apply_target, stored on the job): a comma list of
     # systems (`greenhouse,lever`; `none` = not known), and whether it usually needs an account
-    apply_ats: Optional[str] = None,
-    needs_account: Optional[bool] = None,
-    source: Optional[str] = None,
-    saved: Optional[bool] = None,
-    title_search: Optional[str] = None,
-    min_salary: Optional[int] = None,
-    max_salary: Optional[int] = None,
-    sort_by: Optional[str] = Query("date", pattern="^(date|score|salary|company)$"),
+    apply_ats: str | None = None,
+    needs_account: bool | None = None,
+    source: str | None = None,
+    saved: bool | None = None,
+    title_search: str | None = None,
+    min_salary: int | None = None,
+    max_salary: int | None = None,
+    sort_by: str | None = Query("date", pattern="^(date|score|salary|company)$"),
     # ge=0: without a lower bound a negative limit reaches Postgres as LIMIT -5,
     # which is a DataError the id handler then reports as a 500 (R4-T1-07).
     limit: Annotated[int, Query(ge=0, le=200)] = 50,
@@ -141,8 +150,8 @@ def list_jobs(
     brief: bool = False,
     # fields=id,title,... keeps only those keys of each row, for a client that reads many
     # rows and needs a few values (a full row is about 1.2 KB even with brief=1).
-    fields: Optional[str] = None,
-    db: Session = Depends(get_db),
+    fields: str | None = None,
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     search_id = uuid_filter(search_id, "search_id")
     q = db.query(Job)
@@ -296,9 +305,9 @@ def _location_clause(raw):
     already identifies the place, so "Vancouver, BC" still reaches the rows
     whose region the board never stated.
     """
-    from backend.analyzer.location import split_key
     from sqlalchemy import and_, or_
 
+    from backend.analyzer.location import split_key
     from backend.models.db import JobLocation
 
     clauses = []
@@ -418,7 +427,7 @@ def _unscored_filter():
 
 
 @router.get("/feed-stats")
-def feed_stats(db: Session = Depends(get_db)):
+def feed_stats(db: Session = Depends(get_db)):  # noqa: B008
     """Global counts for the v2 feed header — arrived today + not-yet-scored — since the paged /jobs response only sees the current page."""
     from datetime import datetime, timezone
     start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
@@ -428,7 +437,7 @@ def feed_stats(db: Session = Depends(get_db)):
 
 
 @router.get("/unscored-ids")
-def unscored_ids(limit: Annotated[int, Query(ge=0, le=10000)] = 500, db: Session = Depends(get_db)):
+def unscored_ids(limit: Annotated[int, Query(ge=0, le=10000)] = 500, db: Session = Depends(get_db)):  # noqa: B008
     """IDs of not-yet-scored new/saved jobs; the header's "Score N unscored" action scores exactly these, since they sort to the bottom by score and won't be on the feed page."""
     rows = (db.query(Job.id).filter(*_unscored_filter())
             .order_by(Job.discovered_at.desc()).limit(limit).all())
@@ -437,22 +446,22 @@ def unscored_ids(limit: Annotated[int, Query(ge=0, le=10000)] = 500, db: Session
 
 @router.get("/companies/list")
 def list_job_companies(
-    status: Optional[str] = None,
-    source: Optional[str] = None,
-    h1b_verdict: Optional[str] = None,
-    min_score: Optional[int] = None,
-    saved: Optional[bool] = None,
-    title_search: Optional[str] = None,
-    remote: Optional[bool] = None,
-    location: Optional[str] = None,
-    arrangement: Optional[str] = None,
-    link_kind: Optional[str] = None,
-    open_state: Optional[str] = None,
-    min_salary: Optional[int] = None,
-    max_salary: Optional[int] = None,
-    search_id: Optional[str] = None,
-    counts: Optional[bool] = None,
-    db: Session = Depends(get_db),
+    status: str | None = None,
+    source: str | None = None,
+    h1b_verdict: str | None = None,
+    min_score: int | None = None,
+    saved: bool | None = None,
+    title_search: str | None = None,
+    remote: bool | None = None,
+    location: str | None = None,
+    arrangement: str | None = None,
+    link_kind: str | None = None,
+    open_state: str | None = None,
+    min_salary: int | None = None,
+    max_salary: int | None = None,
+    search_id: str | None = None,
+    counts: bool | None = None,
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """Return distinct canonical company names from jobs matching current filters, sorted, with aliases collapsed to their parent (e.g. 'Audible' -> 'Amazon'); with ?counts=1, returns [{name, count}] sorted by open-role count."""
     from backend.models.db import build_company_lookup
@@ -486,22 +495,22 @@ def list_job_companies(
 
 @router.get("/sources/list")
 def list_job_sources(
-    counts: Optional[bool] = None,
-    status: Optional[str] = None,
-    company: Optional[str] = None,
-    h1b_verdict: Optional[str] = None,
-    min_score: Optional[int] = None,
-    saved: Optional[bool] = None,
-    title_search: Optional[str] = None,
-    remote: Optional[bool] = None,
-    location: Optional[str] = None,
-    arrangement: Optional[str] = None,
-    link_kind: Optional[str] = None,
-    open_state: Optional[str] = None,
-    min_salary: Optional[int] = None,
-    max_salary: Optional[int] = None,
-    search_id: Optional[str] = None,
-    db: Session = Depends(get_db),
+    counts: bool | None = None,
+    status: str | None = None,
+    company: str | None = None,
+    h1b_verdict: str | None = None,
+    min_score: int | None = None,
+    saved: bool | None = None,
+    title_search: str | None = None,
+    remote: bool | None = None,
+    location: str | None = None,
+    arrangement: str | None = None,
+    link_kind: str | None = None,
+    open_state: str | None = None,
+    min_salary: int | None = None,
+    max_salary: int | None = None,
+    search_id: str | None = None,
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """Return distinct source values from jobs matching current filters, sorted."""
     company = _expand_company_filter(db, company)
@@ -519,22 +528,22 @@ def list_job_sources(
 
 @router.get("/verdicts/list")
 def list_job_verdicts(
-    counts: Optional[bool] = None,
-    status: Optional[str] = None,
-    company: Optional[str] = None,
-    source: Optional[str] = None,
-    min_score: Optional[int] = None,
-    saved: Optional[bool] = None,
-    title_search: Optional[str] = None,
-    remote: Optional[bool] = None,
-    location: Optional[str] = None,
-    arrangement: Optional[str] = None,
-    link_kind: Optional[str] = None,
-    open_state: Optional[str] = None,
-    min_salary: Optional[int] = None,
-    max_salary: Optional[int] = None,
-    search_id: Optional[str] = None,
-    db: Session = Depends(get_db),
+    counts: bool | None = None,
+    status: str | None = None,
+    company: str | None = None,
+    source: str | None = None,
+    min_score: int | None = None,
+    saved: bool | None = None,
+    title_search: str | None = None,
+    remote: bool | None = None,
+    location: str | None = None,
+    arrangement: str | None = None,
+    link_kind: str | None = None,
+    open_state: str | None = None,
+    min_salary: int | None = None,
+    max_salary: int | None = None,
+    search_id: str | None = None,
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """Return distinct h1b_verdict values from jobs matching current filters."""
     company = _expand_company_filter(db, company)
@@ -559,22 +568,22 @@ _VERDICT_ORDER = {"likely": 0, "possible": 1, "unlikely": 2, "unknown": 3}
 
 @router.get("/facets")
 def job_facets(
-    status: Optional[str] = None,
-    company: Optional[str] = None,
-    source: Optional[str] = None,
-    h1b_verdict: Optional[str] = None,
-    min_score: Optional[int] = None,
-    saved: Optional[bool] = None,
-    title_search: Optional[str] = None,
-    remote: Optional[bool] = None,
-    location: Optional[str] = None,
-    arrangement: Optional[str] = None,
-    link_kind: Optional[str] = None,
-    open_state: Optional[str] = None,
-    min_salary: Optional[int] = None,
-    max_salary: Optional[int] = None,
-    search_id: Optional[str] = None,
-    db: Session = Depends(get_db),
+    status: str | None = None,
+    company: str | None = None,
+    source: str | None = None,
+    h1b_verdict: str | None = None,
+    min_score: int | None = None,
+    saved: bool | None = None,
+    title_search: str | None = None,
+    remote: bool | None = None,
+    location: str | None = None,
+    arrangement: str | None = None,
+    link_kind: str | None = None,
+    open_state: str | None = None,
+    min_salary: int | None = None,
+    max_salary: int | None = None,
+    search_id: str | None = None,
+    db: Session = Depends(get_db),  # noqa: B008
 ):
     """Every filter menu's options and counts in one answer, so the feed's menus
     narrow each other instead of each showing global totals.
@@ -597,9 +606,9 @@ def job_facets(
     under it.
     """
     expanded = _expand_company_filter(db, company)
-    base = dict(status=status, company=expanded, source=source, h1b_verdict=h1b_verdict,
-                min_score=min_score, saved=saved, title_search=title_search, remote=remote, location=location, arrangement=arrangement, link_kind=link_kind, open_state=open_state,
-                min_salary=min_salary, max_salary=max_salary, search_id=search_id)
+    base = {"status": status, "company": expanded, "source": source, "h1b_verdict": h1b_verdict,
+                "min_score": min_score, "saved": saved, "title_search": title_search, "remote": remote, "location": location, "arrangement": arrangement, "link_kind": link_kind, "open_state": open_state,
+                "min_salary": min_salary, "max_salary": max_salary, "search_id": search_id}
 
     def _counts(col, drop):
         """(value, count) rows for one column with that column's own filter lifted."""
@@ -645,7 +654,7 @@ def job_facets(
     sources = [{"name": n, "count": c}
                for n, c in sorted(_pad(_counts(Job.source, "source"), _picked(source)),
                                   key=lambda x: x[0])]
-    verdicts = [{"name": n, "count": c}
+    [{"name": n, "count": c}
                 for n, c in sorted(_pad(_counts(Job.h1b_verdict, "h1b_verdict"), _picked(h1b_verdict)),
                                    key=lambda x: (_VERDICT_ORDER.get(x[0], 99), x[0]))]
     statuses = [{"name": n, "count": c}
@@ -655,7 +664,7 @@ def job_facets(
     # locations — one row per resolved place, rolled up so a country carries the
     # sum of its regions and cities. The list is ordered coarse to fine, which is
     # how the menu indents it.
-    from backend.analyzer.location import label_for, key_for
+    from backend.analyzer.location import key_for, label_for
     loc_kw = dict(base)
     loc_kw["location"] = None
     from backend.models.db import JobLocation
@@ -695,16 +704,14 @@ def job_facets(
             return False
         if kr and rr != kr and not (kcity and rr is None):
             return False
-        if kcity and rcity != kcity:
-            return False
-        return True
+        return not (kcity and rcity != kcity)
 
     roll = {key: sum(cnt for country, region, city, cnt in loc_rows
                      if _covers(key, (country, region, city)))
             for key in candidates}
 
     def _depth(entry):
-        country, region, city = entry
+        _country, region, city = entry
         if city:
             return 2 if region else 1
         return 1 if region else 0
@@ -797,11 +804,12 @@ def _known_posting(db, external_id: str, content_hash: str, url: str | None = No
 
 
 @router.post("/save-from-extension")
-async def save_from_extension(body: dict, db: Session = Depends(get_db)):
+async def save_from_extension(body: dict, db: Session = Depends(get_db)):  # noqa: B008
     """Save a job from the Chrome Extension to the Job Feed (no application created)."""
-    from backend.scraper._shared.filters import check_body_exclusions
-    from backend.models.db import Search
     import re as _re
+
+    from backend.models.db import Search
+    from backend.scraper._shared.filters import check_body_exclusions
 
     # str_field answers 400 for a wrongly typed value the same way the blank
     # checks below answer 400 for an empty one (R4-T1-20).
@@ -813,7 +821,7 @@ async def save_from_extension(body: dict, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="title, company, and url are required")
 
     # Pull the per-company H-1B median (used by salary fallback) if we know the company.
-    comp_obj = find_company_by_name(db, company)
+    find_company_by_name(db, company)
 
     external_id = make_external_id(company, title, url)
     content_hash = make_content_hash(company, title)
@@ -892,7 +900,7 @@ async def save_from_extension(body: dict, db: Session = Depends(get_db)):
 
     try:
         check_body_exclusions(job, db)
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         logger.warning(f"save-from-extension: body exclusion check failed for '{title}' @ '{company}': {e}")
 
     if description:
@@ -928,7 +936,7 @@ async def save_from_extension(body: dict, db: Session = Depends(get_db)):
             )
         except JobAlreadyRunningError:
             pass
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001
             logger.warning("extension auto-score launch failed for %s: %s", job.id, e)
 
     out = {
@@ -950,7 +958,7 @@ MANUAL_JOB_STATUSES = {"new", "saved"}
 
 
 @router.post("/manual")
-def create_manual_job(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def create_manual_job(body: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):  # noqa: B008
     """Add one job to the feed by hand (Log-application modal, statuses new/saved), with no application attached; an already-known posting keeps the status it has and is returned with created=false."""
     title = str_field(body, "title")
     company = str_field(body, "company")
@@ -996,7 +1004,10 @@ def create_manual_job(body: dict, background_tasks: BackgroundTasks, db: Session
 
     # The enrichment the hand-logged application path runs: without it the first
     # score, tailor or cover letter pays for the fetch.
-    from backend.api.routes_applications import _cache_job_page, _fetch_and_store_description
+    from backend.api.routes_applications import (
+        _cache_job_page,
+        _fetch_and_store_description,
+    )
     background_tasks.add_task(_cache_job_page, str(job.id), url)
     background_tasks.add_task(_fetch_and_store_description, str(job.id), url)
 
@@ -1028,7 +1039,7 @@ def _validate_job_updates(updates: dict, allowed: set) -> None:
 
 
 @router.post("/bulk-update")
-def bulk_update_jobs(body: dict, db: Session = Depends(get_db)):
+def bulk_update_jobs(body: dict, db: Session = Depends(get_db)):  # noqa: B008
     """Bulk update multiple jobs at once (status, seen, saved); returns {"updated": count, "not_found": [<ids>], "previous": {<id>: {<key>: <old value>}}} so the frontend can reconcile stale client-side selections and a caller can undo the change."""
     import uuid as _uuid
     job_ids = body.get("job_ids") or []
@@ -1067,7 +1078,7 @@ def bulk_update_jobs(body: dict, db: Session = Depends(get_db)):
 
 
 @router.get("/{job_id}")
-def get_job(job_id: str, db: Session = Depends(get_db)):
+def get_job(job_id: str, db: Session = Depends(get_db)):  # noqa: B008
     from backend.models.db import Resume
     job = db.query(Job).filter(Job.id == job_id).first()
     if not job:
@@ -1089,7 +1100,7 @@ def get_job(job_id: str, db: Session = Depends(get_db)):
 
 
 @router.patch("/{job_id}")
-async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):  # noqa: B008
     # Must be async — launch_background() uses asyncio.create_task(), which needs a running
     # event loop; a sync endpoint's threadpool has none, so the task would silently never start.
     job = db.query(Job).filter(Job.id == job_id).first()
@@ -1122,7 +1133,7 @@ async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTas
                 )
             except JobAlreadyRunningError:
                 pass  # already scoring this job — the save itself still succeeds
-            except Exception as e:
+            except Exception as e:  # noqa: BLE001
                 logger.warning(f"on-save auto-score launch failed for {job.id}: {e}")
 
     # "Applied" is a compound action that can create an Application and a Company alongside
@@ -1135,8 +1146,9 @@ async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTas
             from backend.api.routes_applications import _cache_job_page
             background_tasks.add_task(_cache_job_page, str(job.id), job_link(job))
 
-        from backend.models.db import Application
         from datetime import datetime, timezone
+
+        from backend.models.db import Application
         existing_app = db.query(Application).filter(Application.job_id == job.id).first()
         if not existing_app:
             app = Application(job_id=job.id, status="applied",
@@ -1146,9 +1158,8 @@ async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTas
             created_application_id = str(app.id)
 
         if job.company and job.company.strip():
-            from backend.models.db import Company
             from backend.accounts.settings import default_resume_ids
-            from backend.models.db import find_company_by_name
+            from backend.models.db import Company, find_company_by_name
             existing_co = find_company_by_name(db, job.company.strip())
             if not existing_co:
                 new_co = Company(
@@ -1163,7 +1174,7 @@ async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTas
     # job with a tailored copy had none.
     from backend.models.db import Resume
     tailored = db.query(Resume.id).filter(
-        Resume.job_id == job.id, Resume.is_base == False  # noqa: E712
+        Resume.job_id == job.id, Resume.is_base == False
     ).order_by(Resume.updated_at.desc()).first()
     result = _job_to_dict(job, tailored_resume_id=tailored[0] if tailored else None)
     result["created_application_id"] = created_application_id
@@ -1172,7 +1183,7 @@ async def update_job(job_id: str, updates: dict, background_tasks: BackgroundTas
 
 
 @router.post("/cache-applied")
-def cache_applied_jobs(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def cache_applied_jobs(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):  # noqa: B008
     """Cache pages for all applied jobs that don't have a cached page yet."""
     jobs = db.query(Job).filter(
         Job.status == "applied",
@@ -1220,7 +1231,7 @@ _READER_CSP = {"Content-Security-Policy": "sandbox; default-src 'unsafe-inline';
 
 
 @router.get("/{job_id}/cached-page")
-def get_cached_page(job_id: str, db: Session = Depends(get_db)):
+def get_cached_page(job_id: str, db: Session = Depends(get_db)):  # noqa: B008
     """Return the cached page as clean, readable HTML."""
     job = db.query(Job).filter(Job.id == job_id).first()
     if not job:
@@ -1232,7 +1243,7 @@ def get_cached_page(job_id: str, db: Session = Depends(get_db)):
 
 
 @router.post("/{job_id}/open-check")
-async def open_check(job_id: str, force: bool = False, db: Session = Depends(get_db)):
+async def open_check(job_id: str, force: bool = False, db: Session = Depends(get_db)):  # noqa: B008
     """Is the posting still open (scraper/_shared/still_open.py)? Answered from the last check
     when it is under a day old, unless `force`. Never changes the job or an application."""
     from backend.scraper._shared.still_open import ensure_checked
@@ -1243,14 +1254,14 @@ async def open_check(job_id: str, force: bool = False, db: Session = Depends(get
 
 
 @router.get("/{job_id}/frame-check")
-async def frame_check(job_id: str, db: Session = Depends(get_db)):
+async def frame_check(job_id: str, db: Session = Depends(get_db)):  # noqa: B008
     """Report whether the posting can be embedded in an iframe without the extension; blocks only on a confident framing signal (X-Frame-Options or a CSP frame-ancestors directive) on a successful fetch, and treats a fetch error as embeddable so the feed still tries the live preview."""
     job = db.query(Job).filter(Job.id == job_id).first()
     if not job:
         raise HTTPException(status_code=404, detail="Job not found")
     if not job_link(job):
         return {"embeddable": False}
-    from backend.scraper._shared.url_safety import safe_get, UnsafeURLError
+    from backend.scraper._shared.url_safety import UnsafeURLError, safe_get
     try:
         resp = await safe_get(job_link(job), timeout=12, headers={
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -1261,14 +1272,14 @@ async def frame_check(job_id: str, db: Session = Depends(get_db)):
         return {"embeddable": not blocked}
     except UnsafeURLError:
         return {"embeddable": False}
-    except Exception:
+    except Exception:  # noqa: BLE001
         return {"embeddable": True}   # unknown — let the browser try the live frame
 
 
 def _inject_base(raw_html: str, url: str) -> str:
     """Return the page's own HTML with a <base href> so its relative CSS/images/links resolve against the source, with its embedded CSP <meta> stripped (would otherwise block the render); scripts are neutered by the iframe sandbox, not here."""
-    import re
     import html as _html
+    import re
     raw_html = re.sub(
         r'<meta[^>]+http-equiv=["\']?content-security-policy["\']?[^>]*>',
         '', raw_html, flags=re.IGNORECASE)
@@ -1280,7 +1291,7 @@ def _inject_base(raw_html: str, url: str) -> str:
 
 
 @router.get("/{job_id}/live-page")
-async def get_live_page(job_id: str, db: Session = Depends(get_db)):
+async def get_live_page(job_id: str, db: Session = Depends(get_db)):  # noqa: B008
     """Fetch the posting from the backend (SSRF-guarded) and return its own HTML so the feed can show the real page even when the extension isn't stripping X-Frame-Options; warms the cached_page_* columns as a side effect."""
     job = db.query(Job).filter(Job.id == job_id).first()
     if not job:
@@ -1288,8 +1299,8 @@ async def get_live_page(job_id: str, db: Session = Depends(get_db)):
     if not job_link(job):
         raise HTTPException(status_code=404, detail="No posting URL captured for this job")
 
-    from backend.scraper._shared.url_safety import safe_get, UnsafeURLError
     from backend.api.routes_applications import _extract_clean_content
+    from backend.scraper._shared.url_safety import UnsafeURLError, safe_get
     try:
         resp = await safe_get(job_link(job), timeout=20, headers={
             "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
@@ -1301,7 +1312,7 @@ async def get_live_page(job_id: str, db: Session = Depends(get_db)):
         raise HTTPException(status_code=400, detail="URL not allowed")
     except HTTPException:
         raise
-    except Exception as e:
+    except Exception as e:  # noqa: BLE001
         raise HTTPException(status_code=502, detail=f"Could not fetch posting: {e}")
     if not (raw or "").strip():
         raise HTTPException(status_code=502, detail="Posting returned no content")
@@ -1316,7 +1327,7 @@ async def get_live_page(job_id: str, db: Session = Depends(get_db)):
             job.cached_page_html = clean_html
             job.cached_page_text = text
             db.commit()
-        except Exception:
+        except Exception:  # noqa: BLE001
             db.rollback()
     return HTMLResponse(content=_inject_base(raw, str(resp.url)), headers=_READER_CSP)
 
