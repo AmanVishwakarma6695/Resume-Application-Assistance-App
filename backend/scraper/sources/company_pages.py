@@ -526,9 +526,14 @@ async def scrape_career_pages(force: bool = False, account_ids=None,
         )
 
         any_needs_browser = any(_needs_browser(c.scrape_urls or []) for c in companies)
+        browser_launch_error = None
         if any_needs_browser:
-            shared_pw, shared_browser = await _get_browser()
-            logger.info("Playwright: launched shared browser for batch scrape")
+            try:
+                shared_pw, shared_browser = await _get_browser()
+                logger.info("Playwright: launched shared browser for batch scrape")
+            except Exception as e:
+                browser_launch_error = f"{type(e).__name__}: {e}"
+                logger.warning(f"Playwright browser unavailable for batch scrape; HTTP/API companies will continue: {e}")
 
         # Dedup set per account, loaded once for the whole batch (avoids re-materializing ~14k
         # external_ids per company); mutated in place so later companies of the same account

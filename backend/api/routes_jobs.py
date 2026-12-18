@@ -118,6 +118,68 @@ def linkedin_import_progress():
     return progress
 
 
+import threading
+import time
+
+_RESUME_MATCH_LOCK = threading.Lock()
+_RESUME_MATCH_CACHE: dict[tuple, tuple[float, list, dict]] = {}
+_RESUME_MATCH_TTL = 60.0
+
+
+def _resume_match_context(db):
+    """Load active resume/persona profile once per request for filtering & skill annotation."""
+    from backend.analyzer.resume_profile import load_resume_profile
+    profile = load_resume_profile(db)
+    if not profile.is_populated:
+        return None
+    return profile
+
+
+def _matching_job_index(db, profile) -> tuple[list, dict]:
+    """Return (matched_ids, {job_id: {matched_skills, score}}) using a DB-signature cache."""
+    if profile is None:
+        return [], {}
+    from backend.accounts.context import current_account
+    from backend.analyzer.resume_profile import compile_profile_matchers, evaluate_job_match
+
+    acc = str(current_account.get() or "default")
+    bind_id = id(db.get_bind())
+    total_jobs, max_disc = db.query(func.count(Job.id), func.max(Job.discovered_at)).one()
+    prof_sig = (tuple(profile.roles), tuple(profile.skills), frozenset(profile.tracked_companies))
+    cache_key = (bind_id, acc, hash(prof_sig), int(total_jobs or 0), str(max_disc or ""))
+
+    now = time.monotonic()
+    with _RESUME_MATCH_LOCK:
+        hit = _RESUME_MATCH_CACHE.get(cache_key)
+        if hit and (now - hit[0]) < _RESUME_MATCH_TTL:
+            return hit[1], hit[2]
+
+    matchers = compile_profile_matchers(profile)
+    rows = db.query(Job.id, Job.title, Job.company, Job.description).all()
+    matched = []
+    meta = {}
+    for jid, title, company, desc in rows:
+        res = evaluate_job_match(title, company, desc, profile, matchers)
+        meta[jid] = (res["matched_skills"], res["score"])
+        if res["matched"]:
+            matched.append(jid)
+
+    with _RESUME_MATCH_LOCK:
+        # Keep cache bounded
+        if len(_RESUME_MATCH_CACHE) > 32:
+            _RESUME_MATCH_CACHE.clear()
+        _RESUME_MATCH_CACHE[cache_key] = (time.monotonic(), matched, meta)
+    return matched, meta
+
+
+def _matching_job_ids(db, profile):
+    """IDs of jobs whose role/skills/company align with the active resume profile."""
+    if profile is None:
+        return None
+    matched, _ = _matching_job_index(db, profile)
+    return matched
+
+
 @router.get("")
 def list_jobs(
     status: str | None = None,
@@ -140,6 +202,7 @@ def list_jobs(
     title_search: str | None = None,
     min_salary: int | None = None,
     max_salary: int | None = None,
+    resume_match: bool = False,
     sort_by: str | None = Query("date", pattern="^(date|score|salary|company)$"),
     # ge=0: without a lower bound a negative limit reaches Postgres as LIMIT -5,
     # which is a DataError the id handler then reports as a 500 (R4-T1-07).
@@ -154,7 +217,14 @@ def list_jobs(
     db: Session = Depends(get_db),  # noqa: B008
 ):
     search_id = uuid_filter(search_id, "search_id")
+    profile = _resume_match_context(db)
+    if resume_match and profile is not None:
+        matched_ids, match_meta = _matching_job_index(db, profile)
+    else:
+        matched_ids, match_meta = None, {}
     q = db.query(Job)
+    if matched_ids is not None:
+        q = q.filter(Job.id.in_(matched_ids)) if matched_ids else q.filter(Job.id.is_(None))
 
     if status:
         vals = [s.strip() for s in status.split(",") if s.strip()]
@@ -241,13 +311,16 @@ def list_jobs(
         in_flight_detail_map.setdefault(key, []).append(
             {"job_type": r.job_type, "meta": r.meta})
 
+    from backend.analyzer.resume_profile import compile_profile_matchers, evaluate_job_match
     from backend.analyzer.score_keys import resume_names
     names = resume_names(db)
     also_on = _also_on(db, job_ids)
     skipped = _skipped_roles(db, jobs)
     origins = _copy_origins(db, jobs)
-    rows = [
-        _job_to_dict(
+    fallback_matchers = compile_profile_matchers(profile) if (profile is not None and not match_meta) else None
+    rows = []
+    for j in jobs:
+        row = _job_to_dict(
             j,
             tailored_resume_id=tailored_map.get(j.id),
             in_flight=in_flight_map.get(str(j.id), []),
@@ -257,8 +330,13 @@ def list_jobs(
             same_role_skipped=skipped.get(j.id),
             copy_of=origins.get(j.id),
         )
-        for j in jobs
-    ]
+        if j.id in match_meta:
+            row["matched_skills"], row["skill_match_score"] = match_meta[j.id]
+        elif fallback_matchers is not None:
+            m_info = evaluate_job_match(j.title, j.company, j.description, profile, fallback_matchers)
+            row["matched_skills"] = m_info["matched_skills"]
+            row["skill_match_score"] = m_info["score"]
+        rows.append(row)
     if brief:
         for r in rows:
             for k in _BRIEF_DROPPED:
@@ -375,8 +453,11 @@ def _link_kind_clause(link_kind):
 def _apply_common_filters(q, status=None, company=None, source=None, h1b_verdict=None,
                           min_score=None, saved=None, title_search=None, remote=None,
                           min_salary=None, max_salary=None, search_id=None,
-                          location=None, arrangement=None, link_kind=None, open_state=None):
+                          location=None, arrangement=None, link_kind=None, open_state=None,
+                          resume_match_ids=None):
     """Apply shared filter logic for job list and filter-list endpoints."""
+    if resume_match_ids is not None:
+        q = q.filter(Job.id.in_(resume_match_ids)) if resume_match_ids else q.filter(Job.id.is_(None))
     clause = _link_kind_clause(link_kind)
     if clause is not None:
         q = q.filter(clause)
@@ -427,12 +508,19 @@ def _unscored_filter():
 
 
 @router.get("/feed-stats")
-def feed_stats(db: Session = Depends(get_db)):  # noqa: B008
+def feed_stats(resume_match: bool = False, db: Session = Depends(get_db)):  # noqa: B008
     """Global counts for the v2 feed header — arrived today + not-yet-scored — since the paged /jobs response only sees the current page."""
     from datetime import datetime, timezone
     start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
-    arrived_today = db.query(func.count(Job.id)).filter(Job.discovered_at >= start).scalar() or 0
-    unscored = db.query(func.count(Job.id)).filter(*_unscored_filter()).scalar() or 0
+    matched_ids = _matching_job_ids(db, _resume_match_context(db)) if resume_match else None
+    arr_q = db.query(func.count(Job.id)).filter(Job.discovered_at >= start)
+    uns_q = db.query(func.count(Job.id)).filter(*_unscored_filter())
+    if matched_ids is not None:
+        clause = Job.id.in_(matched_ids) if matched_ids else Job.id.is_(None)
+        arr_q = arr_q.filter(clause)
+        uns_q = uns_q.filter(clause)
+    arrived_today = arr_q.scalar() or 0
+    unscored = uns_q.scalar() or 0
     return {"arrived_today": int(arrived_today), "unscored": int(unscored)}
 
 
@@ -583,6 +671,7 @@ def job_facets(
     min_salary: int | None = None,
     max_salary: int | None = None,
     search_id: str | None = None,
+    resume_match: bool = False,
     db: Session = Depends(get_db),  # noqa: B008
 ):
     """Every filter menu's options and counts in one answer, so the feed's menus
@@ -606,9 +695,11 @@ def job_facets(
     under it.
     """
     expanded = _expand_company_filter(db, company)
+    matched_ids = _matching_job_ids(db, _resume_match_context(db)) if resume_match else None
     base = {"status": status, "company": expanded, "source": source, "h1b_verdict": h1b_verdict,
                 "min_score": min_score, "saved": saved, "title_search": title_search, "remote": remote, "location": location, "arrangement": arrangement, "link_kind": link_kind, "open_state": open_state,
-                "min_salary": min_salary, "max_salary": max_salary, "search_id": search_id}
+                "min_salary": min_salary, "max_salary": max_salary, "search_id": search_id,
+                "resume_match_ids": matched_ids}
 
     def _counts(col, drop):
         """(value, count) rows for one column with that column's own filter lifted."""

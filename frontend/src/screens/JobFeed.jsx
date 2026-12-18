@@ -114,7 +114,7 @@ const everyText = (min) => {
   if (!h) return part(r, 'minute')
   return r ? `${part(h, 'hour')} ${part(r, 'minute')}` : part(h, 'hour')
 }
-const DEFAULTS = { status: ['new'], company: [], source: [], location: [], arrangement: [], link_kind: [], open_state: [], min_score: '', min_salary: '', max_salary: '' }
+const DEFAULTS = { status: ['new'], company: [], source: [], location: [], arrangement: [], link_kind: [], open_state: [], min_score: '', min_salary: '', max_salary: '', resume_match: true }
 
 // small dropdown shell (trigger pill + panel + backdrop). Flips to right-align
 // when the panel would overflow the viewport's right edge.
@@ -342,6 +342,7 @@ export default function V2JobFeed() {
     if (filters.min_score !== '') p.min_score = filters.min_score
     if (filters.min_salary) p.min_salary = Number(filters.min_salary) * 100000
     if (filters.max_salary) p.max_salary = Number(filters.max_salary) * 100000
+    if (filters.resume_match) p.resume_match = true
     if (dSearch) p.title_search = dSearch
     if (searchId) p.search_id = searchId
     return p
@@ -371,7 +372,7 @@ export default function V2JobFeed() {
   const { ready: facetsReady } = useSettled([
     loadFacets,
     () => api.get('/resumes?is_base=true').then(({ data }) => { setResumes(data || []); setResumesLoaded(true) }).catch(() => { /* silent: only names the resumes in the score modal; scoring reports its own failures */ }),
-    () => api.get('/jobs/feed-stats').then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; refreshStats re-runs them after every action */ }),
+    () => api.get('/jobs/feed-stats', { params: facetParamsRef.current.resume_match ? { resume_match: true } : {} }).then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; refreshStats re-runs them after every action */ }),
   ])
   // One trailing timer shared by both callers (a filter change and a triage refresh),
   // so a burst of j/s/x costs one recount rather than one per row.
@@ -389,7 +390,7 @@ export default function V2JobFeed() {
   }, [facetKey, reloadFacets])
   // Triage moves rows between statuses, so the menus are restated alongside the counters.
   // every feed action ends here, so the rail's Jobs count follows saves, skips, applies and ignores too
-  const refreshStats = useCallback(() => { reloadFacets(); window.dispatchEvent(new CustomEvent('jn:counts-changed')); api.get('/jobs/feed-stats').then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; re-fetched after every action anyway */ }) }, [reloadFacets])
+  const refreshStats = useCallback(() => { reloadFacets(); window.dispatchEvent(new CustomEvent('jn:counts-changed')); api.get('/jobs/feed-stats', { params: facetParamsRef.current.resume_match ? { resume_match: true } : {} }).then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; re-fetched after every action anyway */ }) }, [reloadFacets])
 
   // Warm start: header counters and facet lists paint from cache, then reconcile (rail's .15s fade)
   // once facets and the first page of jobs have both answered.
@@ -1240,6 +1241,13 @@ export default function V2JobFeed() {
             {[['open', 'Open'], ['closed', 'Closed']].map(([v, label]) => <Check key={v} on={filters.open_state.includes(v)} label={label} count={openCounts[v] ?? 0} onClick={() => togF('open_state', v)} />)}
           </Drop>
         )}
+        <Pill
+          on={!!filters.resume_match}
+          onClick={() => setF({ resume_match: !filters.resume_match })}
+          title={filters.resume_match ? 'Showing jobs & companies matching your resume and skillset — click to show all' : 'Show only jobs & companies matching your resume and skillset'}
+        >
+          {filters.resume_match ? 'Resume match ✕' : 'Resume match'}
+        </Pill>
         <div style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
           <Drop width={172} open={menu === 'sort'} onToggle={() => setMenu(menu === 'sort' ? null : 'sort')}
             trigger={(t) => /* ui: keep — the Sort control is a text trigger (muted 12.5 + bold value + caret), not a Pill or a Link */ <div onClick={t} className="v2-hover-accent-text" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--muted)', cursor: 'pointer' }}>Sort<span style={{ color: 'var(--text-2)', fontWeight: 500 }}>{SORT_OPTS.find((o) => o[0] === sortBy)?.[1]}</span><span style={{ fontSize: 10 }}>▾</span></div>}>
@@ -1410,6 +1418,14 @@ export default function V2JobFeed() {
                             </React.Fragment>
                           ))}
                           <span style={{ flex: '0 0 auto', color: 'var(--muted)' }} title={timeAgo(j.discovered_at)}>{timeAgo(j.discovered_at).replace(/ ago$/, '')}</span>
+                          {Array.isArray(j.matched_skills) && j.matched_skills.length > 0 && (
+                            <>
+                              <span style={{ flex: '0 0 auto', color: 'var(--line)' }}>·</span>
+                              <span title={`Matches resume: ${j.matched_skills.join(', ')}`} style={{ flex: '1 1 auto', minWidth: 0, color: 'var(--accent)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {j.matched_skills.slice(0, 3).join(', ')}
+                              </span>
+                            </>
+                          )}
                         </div>
                       </div>
                     </div>

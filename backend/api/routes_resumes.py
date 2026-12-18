@@ -1820,12 +1820,16 @@ async def parse_resume_pdf(pdf_bytes: bytes, db: Session) -> dict:
 
     raw_response = ""
     try:
-        from backend.analyzer.llm_client import call_llm
+        from backend.analyzer.llm_client import call_llm, provider_api_key, resolve_llm_config
         from backend.analyzer.llm_logger import track_llm_call
-        # Determine model for logging — the same resolver call_llm dispatches with.
-        from backend.analyzer.llm_client import resolve_llm_config
+        from backend.analyzer.pdf_resume_parser import parse_resume_text_fallback
+
         _cfg = resolve_llm_config("", db=db)
         _provider, _model = _cfg["provider"], _cfg["model"]
+        if _provider in ("gemini", "claude_api", "openai", "openrouter", "opencode_go") and not provider_api_key(db, _provider):
+            logger.info("No API key configured for %s; using deterministic local resume PDF parser", _provider)
+            return parse_resume_text_fallback(extracted_text)
+
         async with track_llm_call("pdf", _provider, _model) as _tracker:
             # A full resume JSON routinely exceeds 2k tokens on verbose local models; 2000 truncated the reply mid-object.
             _resp = await call_llm(prompt=user_prompt, system=system_prompt, max_tokens=8000)
@@ -1836,12 +1840,13 @@ async def parse_resume_pdf(pdf_bytes: bytes, db: Session) -> dict:
             return _parse_model_json(raw_response)
         except json.JSONDecodeError as e:
             logger.error(f"LLM returned invalid JSON for PDF import: {e}\nRaw: {raw_response[:500]}")
-            raise HTTPException(status_code=422, detail="LLM returned invalid JSON. Try again or enter data manually.")
+            return parse_resume_text_fallback(extracted_text)
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"LLM call failed during PDF import: {e}")
-        raise HTTPException(status_code=500, detail=f"LLM extraction failed: {str(e)}")
+        logger.warning(f"LLM extraction unavailable during PDF import ({e}); using local parser fallback")
+        from backend.analyzer.pdf_resume_parser import parse_resume_text_fallback
+        return parse_resume_text_fallback(extracted_text)
 
 
 @router.post("/import-pdf", status_code=201)

@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Newspaper, Search, Building2, Send, FileUser, Mail,
-  Fingerprint, ChartLine, UserRound,
+  Fingerprint, ChartLine, UserRound, Settings as SettingsIcon,
 } from 'lucide-react'
 import api from './api'
 import { useTheme, themeAttrs, appearanceTitle, MODE_ICON } from './theme'
@@ -32,6 +32,7 @@ const GROUPS = [
     { to: '/profile', label: 'My Profile', ready: true, Icon: UserRound },
     { to: '/persona', label: 'Persona', ready: true, Icon: Fingerprint },
     { to: '/stats', label: 'Stats', ready: true, Icon: ChartLine },
+    { to: '/settings', label: 'Settings', ready: true, Icon: SettingsIcon },
   ]},
 ]
 
@@ -109,7 +110,7 @@ export default function Shell() {
     // One settle, not six: every badge lands in a single setCounts, and a
     // failed request leaves its cached number in place rather than blanking.
     Promise.allSettled([
-      api.get('/jobs', { params: { status: 'new', limit: 1 } }),
+      api.get('/jobs', { params: { status: 'new', limit: 1, resume_match: true, brief: true } }),
       api.get('/resumes', { params: { is_base: true } }),
       // /applications returns {applications, total} — ask for one row, read total
       api.get('/applications', { params: { limit: 1 } }),

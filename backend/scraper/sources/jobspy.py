@@ -328,6 +328,22 @@ def _run_sync(search, proxy_url: str = None, shared=None) -> dict:
         breakdown = {s: {"seen": 0, "new": 0} for s in sources}
 
         kwargs = jobspy_kwargs(search, proxy_url)
+        if not (kwargs.get("search_term") or "").strip():
+            # Avoid querying job boards with an empty string (which returns unrelated random jobs):
+            # prefer the search's title include keywords, then the active resume/persona query.
+            if search.title_include_keywords:
+                kwargs["search_term"] = str(search.title_include_keywords[0]).strip()
+            else:
+                q_db = SessionLocal()
+                try:
+                    from backend.analyzer.resume_profile import load_resume_profile
+                    prof = load_resume_profile(q_db)
+                    if prof.search_query:
+                        kwargs["search_term"] = prof.search_query
+                except Exception:
+                    pass
+                finally:
+                    q_db.close()
 
         if shared is None:
             logger.info(f"Running JobSpy search: {search.name} — term='{search.search_term}', sources={sources}")
