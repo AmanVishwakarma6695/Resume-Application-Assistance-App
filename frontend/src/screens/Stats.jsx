@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import api from '../api'
 import { useSettled } from '../hooks'
-import { Card, HeaderRow, Helper, Label, Link, Mono, PageTitle, Pill } from '../ui'
+import { Card, Dot, HeaderRow, Helper, Label, Link, Mono, PageTitle, Pill } from '../ui'
 import '../theme.css'
 
 const STAGES = [
@@ -87,7 +87,7 @@ export default function Stats() {
                 {STAGES.map(([key, label, dot]) => (
                   <div key={key} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 'var(--radius-cell)', background: 'var(--bg)' }}>
                     <span style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
-                      <span style={{ width: 7, height: 7, borderRadius: 'var(--radius-control)', background: dot }} />
+                      <Dot size={7} style={{ background: dot }} />
                       {label}
                     </span>
                     <Mono style={{ fontSize: 13, color: 'var(--text-2)' }}>{statuses[key] || 0}</Mono>

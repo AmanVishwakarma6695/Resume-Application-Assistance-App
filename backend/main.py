@@ -1308,10 +1308,10 @@ def _member_views(db, runs) -> dict:
     """id → the member's view of install-level scheduled runs: timing and status kept,
     the summary rebuilt from the member's OWN ScrapeLog rows in the run's window, the
     error replaced by a generic line, meta dropped. Nothing of another account."""
-    from backend.scheduler import own_scrape_summaries
     if not runs:
         return {}
     try:
+        from backend.scheduler import own_scrape_summaries
         lines = own_scrape_summaries(db, [(r.started_at, r.finished_at) for r in runs])
     except Exception:
         logger.exception("member run summary failed")

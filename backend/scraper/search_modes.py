@@ -167,6 +167,4 @@ def config_error(search) -> Optional[str]:
             return "Apify needs at least one board before it can run"
     if mode.needs_term and not (search.search_term or "").strip():
         return f"{mode.label} needs a search term before it can run"
-    if mode.boards == "creative" and not any(s in CREATIVE_BOARDS for s in (search.sources or [])):
-        return f"{mode.label} needs at least one board before it can run"
     return None

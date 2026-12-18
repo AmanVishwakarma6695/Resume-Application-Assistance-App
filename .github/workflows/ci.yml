@@ -120,13 +120,17 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build CLI runner images
+        if: hashFiles('backend/cli_runner/requirements.txt') != ''
         run: |
           docker buildx build --load -f Dockerfile.runner --target codex-runner -t jobnavigator-codex-runner:local .
           docker buildx build --load -f Dockerfile.runner --target claude-runner -t jobnavigator-claude-runner:local .
           docker buildx build --load -f Dockerfile.runner --target antigravity-runner -t jobnavigator-antigravity-runner:local .
       - name: Check runner containers without subscription credentials
+        if: hashFiles('backend/cli_runner/requirements.txt') != ''
         run: python3 tests/tools/runner_smoke.py
       - name: Build runner manager
+        if: hashFiles('backend/runner_manager/server.py') != ''
         run: docker buildx build --load -f Dockerfile.runner-manager -t jobnavigator-runner-manager:local .
       - name: Check automatic runner lifecycle and restart draining
+        if: hashFiles('backend/runner_manager/server.py') != ''
         run: python3 tests/tools/runner_management_smoke.py

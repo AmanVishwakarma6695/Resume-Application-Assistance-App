@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm.attributes import flag_modified
 
 from backend.accounts.owned import get_owned, get_owned_or_404, get_persona, owned_id_or_404
-from backend.models.db import get_db, Resume, Job, Application, SessionLocal, utcnow, Persona
+from backend.models.db import get_db, Resume, Job, Application, SessionLocal, utcnow, Persona, TracerLink
 from backend.accounts.settings import get_setting
 from backend.api._input import str_field, uuid_filter
 from backend.analyzer.model_json import UNPARSEABLE_MESSAGE, ModelReplyError, parse_model_json
@@ -1446,7 +1446,8 @@ def preview_resume(resume_id: str, db: Session = Depends(get_db)):
     if not resume:
         raise HTTPException(status_code=404, detail="Resume not found")
 
-    html = _render_html(resume.json_data or {}, resume.template, resume.page_format)
+    json_data = _rewrite_urls_with_tracers(resume.json_data or {}, str(resume.id), db, job_id=resume.job_id)
+    html = _render_html(json_data, resume.template, resume.page_format)
     return HTMLResponse(content=html, headers={"Content-Security-Policy": _PREVIEW_CSP})
 
 
@@ -1463,7 +1464,7 @@ async def export_pdf(resume_id: str, template: Optional[str] = None, format: Opt
 
     tpl = template or resume.template
     fmt = (format or resume.page_format or "letter")
-    json_data = resume.json_data or {}
+    json_data = _rewrite_urls_with_tracers(resume.json_data or {}, str(resume.id), db, job_id=resume.job_id)
     html = _render_html(json_data, tpl, fmt)
     footer_text = _resume_footer_text(db, resume)
 
@@ -1750,7 +1751,7 @@ def export_docx(resume_id: str, template: Optional[str] = None, format: Optional
     `template` is accepted only for parity with /pdf; `format` overrides the paper size."""
     resume = get_owned_or_404(db, Resume, resume_id)
     fmt = format or resume.page_format or "letter"
-    data = resume.json_data or {}
+    data = _rewrite_urls_with_tracers(resume.json_data or {}, str(resume.id), db, job_id=resume.job_id)
     try:
         content = _build_docx(data, fmt, _resume_footer_text(db, resume))
     except ImportError as error:

@@ -8,6 +8,10 @@ OAuth client without changing scheduler contracts.
 import re
 import httpx
 
+GMAIL_CLIENT_ID = ""
+GMAIL_CLIENT_SECRET = ""
+GMAIL_REFRESH_TOKEN = ""
+
 
 async def _get_access_token():
     return ""

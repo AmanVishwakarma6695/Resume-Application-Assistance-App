@@ -492,7 +492,7 @@ def forget_account_memory(account_id) -> None:
     if li is not None:
         li._linkedin_import_progress.forget(account_id)
     tg = sys.modules.get("backend.notifier.telegram")
-    if tg is not None:
+    if tg is not None and hasattr(tg, "forget_link_codes"):
         tg.forget_link_codes(account_id)
 
 
