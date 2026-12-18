@@ -1,0 +1,1 @@
+"""Optional email-monitor integration."""

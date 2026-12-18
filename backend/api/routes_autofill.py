@@ -277,8 +277,14 @@ def autofill_config():
             "compensation": (p.compensation if p else None) or {},
             "preferences": (p.preferences if p else None) or {},
         }
+        answers = project_answers(persona)
+        # Backward-compatible alias used by older extension builds.
+        if "authorized_india" in answers:
+            answers.setdefault("authorized_us", answers["authorized_india"])
+        elif "authorized_us" in persona.get("work_auth", {}):
+            answers["authorized_us"] = persona["work_auth"]["authorized_us"]
         return {
-            "answers": project_answers(persona),
+            "answers": answers,
             "field_patterns": _json_setting(db, "autofill_field_patterns", {}),
             "option_synonyms": _json_setting(db, "autofill_option_synonyms", {}),
             "schema": ANSWER_SCHEMA,

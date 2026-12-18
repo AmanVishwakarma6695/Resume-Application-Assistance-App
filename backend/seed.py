@@ -41,7 +41,16 @@ DEFAULT_SETTINGS = {
     "scoring_output_light": ('Return ONLY this JSON:\n{\n  "scores": {CV_NAMES_HERE: 0-100},\n  "best_cv": "CV_NAME"\n}', "Light scoring output schema"),
     "scoring_output_full": ('Return ONLY this JSON:\n{\n  "scores": {CV_NAMES_HERE: 0-100},\n  "best_cv": "CV_NAME",\n  "breakdown": {"skills": 0-20, "experience": 0-20, "domain": 0-20, "role": 0-20, "requirements": 0-20},\n  "summary": "2-3 sentence assessment of candidate-job fit",\n  "requirement_mapping": [\n    {"requirement": "JD requirement text", "cv_match": "matching CV line or null", "matched": true/false, "severity": "required or preferred"}\n  ],\n  "keyword_coverage_pct": 0-100,\n  "matched_keywords": ["keyword1", "keyword2"],\n  "missing_keywords": ["keyword3", "keyword4"],\n  "hard_blockers": ["blocker if any"],\n  "ats_tip": "one actionable ATS optimization suggestion"\n}', "Full scoring output schema with keyword analysis"),
     "gemini_api_key": ("", "Gemini API key (empty = GEMINI_API_KEY from .env)"),
+    "llm_provider": ("gemini", "Primary LLM provider"),
     "llm_model": ("gemini-2.5-flash", "Gemini model name"),
+    "llm_effort": ("", "Primary LLM reasoning effort"),
+    "anthropic_api_key": ("", "Anthropic API key"),
+    "openai_api_key": ("", "OpenAI API key"),
+    "openrouter_api_key": ("", "OpenRouter API key"),
+    "opencode_api_key": ("", "OpenCode Go API key"),
+    "llm_fallback_provider": ("", "Fallback LLM provider"),
+    "llm_fallback_model": ("", "Fallback LLM model"),
+    "llm_fallback_effort": ("", "Fallback LLM reasoning effort"),
     "scoring_max_concurrent": ("5", "Max parallel scoring jobs (others queue until a slot opens)"),
     "tailoring_max_concurrent": ("2", "Max concurrent resume-tailoring LLM calls"),
     "scrape_max_concurrent": ("1", "Scrapes at once, 1 or 2: Run all, one company, one search and the scheduled scrape; others wait their turn"),
@@ -65,6 +74,7 @@ DEFAULT_SETTINGS = {
     "resume_template": ("last_selected", "Template for a new resume (blank, imported, tailored from Persona): last_selected (the template last picked in the resume editor) or a folder under backend/resume_templates/. The first template when none applies; a copy of a resume keeps that resume's template"),
     "resume_last_template": ("", "The resume template last picked in the editor (read by resume_template = last_selected)"),
     "autofill_field_patterns": (json.dumps({
+        "veteran_status": ["veteran", "veteran status", "protected veteran"],
         "gender": ["gender", "what is your gender", "gender identity"],
         "disability_status": ["disability", "disabled", "pwbd", "person with disability"],
         "age_range": ["current age", "your age", "age range", "how old", "what is your age"],
@@ -94,6 +104,9 @@ DEFAULT_SETTINGS = {
         "referral_source": ["referral source", "referred by"],
         "how_did_you_hear": ["how did you hear"],
     }), "Editable dictionary: canonical autofill key -> list of label synonyms used to match a form field to an answer"),
+    "autofill_llm_provider": ("", "Autofill LLM provider override"),
+    "autofill_llm_model": ("", "Autofill LLM model override"),
+    "autofill_llm_effort": ("", "Autofill LLM reasoning effort override"),
     "autofill_option_synonyms": (json.dumps({
         "disability_status": {
             "yes": ["yes, i have a disability", "yes", "i have a disability"],
@@ -133,6 +146,11 @@ DEFAULT_SETTINGS = {
             "queer": ["queer"],
             "other": ["other"],
             "decline": ["prefer not to answer", "decline", "don't wish", "do not wish"],
+        },
+        "veteran_status": {
+            "not_protected_veteran": ["not a veteran", "not protected veteran", "no"],
+            "protected_veteran": ["protected veteran", "yes"],
+            "decline": ["prefer not to answer", "decline", "don't wish"],
         },
         "_bool": {
             "true": ["yes", "true"],
@@ -952,14 +970,7 @@ def cleanup_removed_settings(db):
         "email_llm_confidence_threshold", "email_llm_prompt",
         "email_gmail_query_subjects", "email_gmail_query_senders", "email_gmail_query_exclusions",
         "gmail_processed_ids", "gmail_refresh_token", "gmail_token_status",
-        "llm_provider", "llm_effort", "anthropic_api_key", "openai_api_key",
-        "openrouter_api_key", "opencode_api_key", "claude_code_oauth_token",
-        "lmstudio_base_url", "ollama_base_url", "llm_fallback_provider",
-        "llm_fallback_model", "llm_fallback_effort", "scoring_llm_provider",
-        "scoring_llm_model", "scoring_llm_effort", "cv_tailor_llm_provider",
-        "cv_tailor_llm_model", "cv_tailor_llm_effort", "cover_letter_llm_provider",
-        "cover_letter_llm_model", "cover_letter_llm_effort", "autofill_llm_provider",
-        "autofill_llm_model", "autofill_llm_effort", "llm_models_list",
+        "llm_models_list",
         "prompt_caching_enabled",
     ]
     for key in removed_keys:

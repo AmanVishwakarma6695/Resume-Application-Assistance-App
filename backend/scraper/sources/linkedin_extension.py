@@ -16,6 +16,7 @@ from backend.analyzer.salary_extractor import apply_salary_to_job
 from backend.analyzer.work_arrangement import apply_arrangement_to_job
 from backend.analyzer.location import apply_location_to_job
 from backend.scraper._shared.filters import check_body_exclusions, include_hit, load_exclusion_phrases
+from backend.analyzer.h1b_checker import check_job_h1b
 
 logger = logging.getLogger("jobnavigator.jobs")
 
@@ -335,6 +336,7 @@ async def enrich(linkedin_ids: list[str], db=None):
                         apply_arrangement_to_job(
                             job, structured=_voyager_arrangement(job_data))
                         apply_location_to_job(job)
+                        await check_job_h1b(job, db)
                     except Exception as e:
                         logger.warning(f"LinkedIn {lid}: analysis error: {e}")
                         _linkedin_import_progress["errors"] = (

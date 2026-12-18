@@ -24,6 +24,18 @@ logger = logging.getLogger("jobnavigator.jobs")
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
 
+
+@router.get("/top-matches")
+def top_matches(limit: Annotated[int, Query(ge=1, le=10)] = 10, db: Session = Depends(get_db)):
+    """Return current best jobs using the existing resume scores, never fake scores."""
+    from backend.analyzer.score_keys import resume_names
+    jobs = (db.query(Job)
+            .filter(Job.status.notin_(("ignored", "rejected", "closed")))
+            .filter(Job.best_cv_score.isnot(None))
+            .order_by(desc(Job.best_cv_score).nullslast(), desc(Job.discovered_at), Job.id)
+            .limit(limit).all())
+    return {"jobs": [_job_to_dict(j, names=resume_names(db)) for j in jobs], "limit": limit}
+
 def _score_resume_names(db, job) -> list[str]:
     """Résumé names an auto-score launch will cover; never fatal to the save itself."""
     try:
@@ -901,6 +913,23 @@ async def save_from_extension(body: dict, db: Session = Depends(get_db)):
     db.add(job)
     db.commit()
     db.refresh(job)
+
+    # Extension searches can opt into the same light/full automatic scoring used
+    # by the dashboard.  Keep this after the commit so the background worker can
+    # safely read the newly saved job.
+    if ext_search is not None and getattr(ext_search, "auto_scoring_depth", "off") not in (None, "off"):
+        try:
+            from backend.analyzer.cv_scorer import score_single_job
+            launch_background(
+                "analyze_job", score_single_job, trigger="extension",
+                target_job_id=job.id,
+                meta={"depth": ext_search.auto_scoring_depth},
+                func_kwargs={"job_id": str(job.id), "depth": ext_search.auto_scoring_depth},
+            )
+        except JobAlreadyRunningError:
+            pass
+        except Exception as e:
+            logger.warning("extension auto-score launch failed for %s: %s", job.id, e)
 
     out = {
         "id": str(job.id),

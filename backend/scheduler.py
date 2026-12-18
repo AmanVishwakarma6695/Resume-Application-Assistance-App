@@ -159,6 +159,53 @@ def _format_scrape_summary(rows, off_searches, off_companies, account_part: str 
     return " - ".join(parts)
 
 
+def _activity_summary(since, log_type, singular, plural=None):
+    """Format recent activity counts with an explicit irregular plural."""
+    from backend.models.db import ActivityLog
+    db = SessionLocal()
+    try:
+        count = db.query(ActivityLog).filter(ActivityLog.type == log_type,
+                                             ActivityLog.created_at >= since).count()
+    finally:
+        db.close()
+    if not count:
+        return ""
+    return f"{count} {singular if count == 1 else (plural or singular + 's')}"
+
+
+@scheduled_job
+@as_owner
+async def run_email_check():
+    from backend.models.db import JobRun
+    started = datetime.now(timezone.utc)
+    db = SessionLocal()
+    run = JobRun(job_type="email_check", trigger="scheduler", status="running", started_at=started)
+    db.add(run)
+    db.commit()
+    db.close()
+    try:
+        from backend.email_monitor.gmail_client import check_emails
+        await check_emails()
+        db = SessionLocal()
+        try:
+            run = db.query(JobRun).filter(JobRun.job_type == "email_check", JobRun.started_at == started).first()
+            run.status = "completed"
+            run.finished_at = datetime.now(timezone.utc)
+            run.result_summary = _activity_summary(started, "email", "reply", "replies")
+            db.commit()
+        finally:
+            db.close()
+    except Exception as exc:
+        db = SessionLocal()
+        try:
+            run = db.query(JobRun).filter(JobRun.job_type == "email_check", JobRun.started_at == started).first()
+            run.status, run.error, run.finished_at = "failed", str(exc), datetime.now(timezone.utc)
+            db.commit()
+        finally:
+            db.close()
+        raise
+
+
 @scheduled_job
 @as_owner
 async def run_all_scrapes():

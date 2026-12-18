@@ -628,6 +628,9 @@ async def run(search: Search, shared=None) -> dict:
                 except Exception as e:
                     logger.warning(f"caribbeanjobs inline analysis failed for {j['title']}: {e}")
 
+                if getattr(job, "h1b_jd_flag", False):
+                    job._body_excluded = True
+
                 if not usd_min and job.salary_source == "posting":
                     # The JD extractor reads a bare "$" as USD, but on this board it is usually
                     # the island's own dollar: keep only a figure the description names as USD.

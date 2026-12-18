@@ -182,6 +182,9 @@ async def run(search: Search, shared=None) -> dict:
                 except Exception as e:
                     logger.warning(f"freehire inline analysis failed for {j['title']}: {e}")
 
+                if getattr(job, "h1b_jd_flag", False):
+                    job._body_excluded = True
+
                 if getattr(job, "_body_excluded", False):
                     logger.info(f"Skipping (body exclusion): {j['title']} @ {job.company or j.get('company') or '?'}")
                     continue

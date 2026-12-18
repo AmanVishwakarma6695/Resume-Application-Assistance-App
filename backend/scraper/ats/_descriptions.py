@@ -91,6 +91,14 @@ async def _fetch_job_description(url: str, job: dict = None) -> str | None:
         UnsafeURLError,
     )
 
+    # Levels.fyi is read through its structured page-data client. Resolve it
+    # before the generic SSRF fetch gate so offline/test environments do not
+    # turn a known public board into a DNS-dependent failure.
+    from backend.scraper._shared.levels_jobs import is_levels_job
+    if is_levels_job(url):
+        data = await _fetch_description_ats(url, job=job)
+        return data
+
     # SSRF gate — URLs end up here from scraped JD content and extension submits.
     # Async wrapper: DNS must not block the event loop once per job.
     try:
@@ -108,7 +116,6 @@ async def _fetch_job_description(url: str, job: dict = None) -> str | None:
         logger.debug(f"ATS description fetch failed for {url}: {e}")
 
     # A levels.fyi job page's visible text is only a cookie banner and a landing blurb
-    from backend.scraper._shared.levels_jobs import is_levels_job
     if is_levels_job(url):
         return None
 

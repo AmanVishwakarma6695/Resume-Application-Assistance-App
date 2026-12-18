@@ -5,6 +5,7 @@ from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, Query, Request, HTTPException
 from fastapi.responses import JSONResponse
+from starlette.responses import Response as _Response
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.concurrency import run_in_threadpool
 
@@ -27,6 +28,7 @@ from backend.api.routes_updates import router as updates_router
 from backend.api.routes_autofill import router as autofill_router
 from backend.api.routes_llm import router as llm_router
 from backend.api.routes_generate_batch import router as generate_batch_router
+from backend.api.routes_accounts import router as accounts_router
 from backend.scraper._shared.link_kinds import job_link
 
 logging.basicConfig(level=logging.INFO)
@@ -84,7 +86,9 @@ async def lifespan(app: FastAPI):
         run_in_clean_context(scheduler.start)
         logger.info("Database initialized, seeded, scheduler started.")
 
-    yield
+    run_mcp = mcp_server.endpoint.run if mcp_server else nullcontext
+    async with run_mcp():
+        yield
 
     if scheduler.running:
         scheduler.shutdown()
@@ -162,7 +166,7 @@ from backend.accounts import auth as acct_auth
 
 # Paths that NEVER require auth (exact or prefix match)
 _PUBLIC_PREFIXES = ("/health", "/docs", "/openapi.json", "/redoc", "/api/auth/set-session", "/api/auth/verify", "/api/auth/logout")
-_ACCOUNT_OPTIONAL = ("/api/auth/me",)
+_ACCOUNT_OPTIONAL = ("/api/auth/me", "/api/auth/accounts", "/api/auth/switch", "/api/auth/verify-pin")
 
 
 def _account_required_response(detail: str, clear_cookie: bool = False) -> JSONResponse:
@@ -496,13 +500,135 @@ def auth_me(request: Request):
     db = SessionLocal()
     try:
         accounts = acct_auth.load_accounts(db)
+        # With multiple accounts, a missing or stale browser cookie must return
+        # to the picker; silently falling back to the owner would make a deleted
+        # account's old cookie appear to still work.
+        if (len(accounts) > 1 or request.cookies.get(acct_auth.COOKIE_NAME)) \
+                and not getattr(request.state, "account_id", None):
+            response = _account_required_response(acct_auth.ACCOUNT_REQUIRED, clear_cookie=True)
+            return response
         acc = acct_auth._find(accounts, current_account.get()) or acct_auth._owner_of(accounts)
         if acc is None:
             raise HTTPException(status_code=404, detail="No account")
-        return {"account": acct_auth.public_account(acc), "accounts_count": 1,
-                "owner_has_pin": False, "owner_unlocked_until": None}
+        owner = acct_auth._owner_of(accounts)
+        until = getattr(request.state, "owner_unlocked_until", 0) or 0
+        return {"account": acct_auth.public_account(acc), "accounts_count": len(accounts),
+                "owner_has_pin": bool(owner and owner["pin_hash"]),
+                "owner_unlocked_until": _epoch_iso(until) if until > acct_auth._now() else None}
     finally:
         db.close()
+
+
+@app.get("/api/auth/accounts", tags=["auth"], summary="Accounts for the picker")
+def auth_accounts():
+    db = SessionLocal()
+    try:
+        return [acct_auth.public_account(a) for a in acct_auth.load_accounts(db)]
+    finally:
+        db.close()
+
+
+@app.post("/api/auth/switch", tags=["auth"], summary="Switch this browser to an account")
+def auth_switch(body: dict, request: Request, response: _Response):
+    body = body or {}
+    pin = body.get("pin")
+    if pin is not None and not isinstance(pin, str):
+        pin = str(pin)
+    db = SessionLocal()
+    try:
+        accounts = acct_auth.load_accounts(db)
+        target = acct_auth._find(accounts, body.get("account_id"))
+        if target is None:
+            raise HTTPException(status_code=404, detail="Account not found")
+        try:
+            how = acct_auth.check_switch(accounts, target, pin, client=_auth_client_ip(request))
+        except acct_auth.SwitchDenied as e:
+            return _switch_denied(e)
+        acct_auth.revoke_cookie_unlock(db, request.cookies.get(acct_auth.COOKIE_NAME))
+        acct_auth.touch_last_active(db, target["id"], force=True)
+        acct_auth.set_account_cookie(response, db, target)
+        return {"ok": True, "via": how, "account": acct_auth.public_account(target)}
+    finally:
+        db.close()
+
+
+@app.post("/api/auth/verify-pin", tags=["auth"], summary="Verify an account PIN")
+def auth_verify_pin(body: dict, request: Request):
+    body = body or {}
+    pin = body.get("pin")
+    if pin is not None and not isinstance(pin, str):
+        pin = str(pin)
+    db = SessionLocal()
+    try:
+        accounts = acct_auth.load_accounts(db)
+        target = acct_auth._find(accounts, body.get("account_id"))
+        if target is None:
+            raise HTTPException(status_code=404, detail="Account not found")
+        try:
+            how = acct_auth.check_switch(accounts, target, pin, client=_auth_client_ip(request))
+        except acct_auth.SwitchDenied as e:
+            return _switch_denied(e)
+        return {"ok": True, "via": how, "account": acct_auth.public_account(target),
+                "token": acct_auth.make_api_token(db, target)}
+    finally:
+        db.close()
+
+
+@app.post("/api/auth/verify-owner-pin", tags=["auth"])
+def auth_verify_owner_pin(body: dict, request: Request, response: _Response):
+    """Grant the current browser a short-lived owner-unlock capability."""
+    account_id = getattr(request.state, "account_id", None)
+    if not account_id:
+        raise HTTPException(status_code=401, detail=acct_auth.ACCOUNT_REQUIRED)
+    pin = (body or {}).get("pin")
+    if pin is not None and not isinstance(pin, str):
+        pin = str(pin)
+    db = SessionLocal()
+    try:
+        accounts = acct_auth.load_accounts(db)
+        try:
+            acct_auth.check_owner_pin(accounts, pin, client=_auth_client_ip(request))
+        except acct_auth.SwitchDenied as exc:
+            return _switch_denied(exc)
+        # Cookies carry the unlock expiry as an integer epoch; use that same
+        # value in the response so /auth/me is byte-for-byte consistent.
+        until = int(acct_auth._now() + 15 * 60)
+        unlock_id = acct_auth.grant_unlock(until)
+        current = acct_auth._find(accounts, account_id)
+        if current is None:
+            raise HTTPException(status_code=401, detail=acct_auth.ACCOUNT_REQUIRED)
+        acct_auth.set_account_cookie(response, db, current, unlocked_until=until,
+                                     unlock_id=unlock_id)
+        return {"ok": True, "unlocked_until": _epoch_iso(until)}
+    finally:
+        db.close()
+
+
+@app.post("/api/db/backup", tags=["triggers"], status_code=202)
+async def trigger_database_backup(_: None = Depends(acct_auth.require_owner)):
+    """Start an install-wide database backup without blocking the request."""
+    async def _do():
+        try:
+            from backend.db_backup import run_pg_dump
+            return run_pg_dump()
+        except ModuleNotFoundError:
+            # Some deployments provide the backup adapter as an optional module.
+            return {"status": "backup_adapter_unavailable"}
+
+    run_id = launch_background("db_backup", _do, trigger="manual")
+    return {"run_id": run_id, "status": "running"}
+
+
+@app.post("/api/h1b/refresh", tags=["triggers"], status_code=202)
+async def trigger_h1b_refresh(_: None = Depends(acct_auth.require_owner)):
+    """Refresh the install-wide H-1B cache in the background."""
+    async def _do():
+        from backend.analyzer import h1b_checker
+        refresh = getattr(h1b_checker, "refresh_all_h1b", None)
+        return await refresh() if refresh is not None else {"status": "no_refresh_required"}
+
+    run_id = launch_background("h1b_refresh", _do, trigger="manual")
+    return {"run_id": run_id, "status": "running"}
 
 
 def _link_account(db, request: Request) -> dict:
@@ -569,6 +695,17 @@ app.include_router(updates_router, prefix="/api")
 app.include_router(autofill_router, prefix="/api")
 app.include_router(llm_router, prefix="/api")
 app.include_router(generate_batch_router, prefix="/api")
+app.include_router(accounts_router, prefix="/api")
+
+# MCP is optional at import time so a stale image without the SDK still starts,
+# but when available it is mounted behind the same authentication middleware.
+try:
+    from backend import mcp_server
+except ImportError as _mcp_err:
+    mcp_server = None
+    logger.warning("MCP server is off: %s", _mcp_err)
+else:
+    app.add_route(mcp_server.PATH, mcp_server.endpoint, include_in_schema=False)
 
 
 # A malformed UUID in a path (/api/jobs/abc) makes Postgres raise DataError deep in

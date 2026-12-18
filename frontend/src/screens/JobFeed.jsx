@@ -170,10 +170,17 @@ const SHORTCUTS = [['j / f / ↓', 'Next job'], ['k / g / ↑', 'Previous job'],
 export default function V2JobFeed() {
   const apifyBoards = useApifyBoards()
   const [jobs, setJobs] = useState([])
+  const [topMatches, setTopMatches] = useState([])
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [firstLoaded, setFirstLoaded] = useState(false)   // the first /jobs page has answered
   const [loadError, setLoadError] = useState(false)   // a failed list is not an empty one
+  const loadTopMatches = useCallback(() => {
+    api.get('/jobs/top-matches', { params: { limit: 10 } })
+      .then(({ data }) => setTopMatches(data.jobs || []))
+      .catch(() => setTopMatches([]))
+  }, [])
+  useEffect(() => { loadTopMatches(); window.addEventListener('jn:counts-changed', loadTopMatches); return () => window.removeEventListener('jn:counts-changed', loadTopMatches) }, [loadTopMatches])
   const [filters, setFilters] = useState(() => {
     let f = DEFAULTS
     try { const s = JSON.parse(localStorage.getItem(FILTERS_KEY)); if (s) f = { ...DEFAULTS, ...s } } catch {}
@@ -1100,6 +1107,13 @@ export default function V2JobFeed() {
           {head && head.unscored > 0 && <Button variant="ai" disabled={cannotScore} onClick={cannotScore ? undefined : openRescoreBulk} title={cannotScore ? NO_BASES_HINT : 'Pick resumes + depth, then score every unscored job'} style={headStyle}>Score {head.unscored} unscored jobs</Button>}
         </div>
       </HeaderRow>
+
+      {topMatches.length > 0 && <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button></div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 7 }}>
+          {topMatches.map((match) => <button key={match.id} type="button" onClick={() => navigate(`/feed?job=${match.id}`)} style={{ textAlign: 'left', padding: '8px 10px', border: '1px solid var(--line-soft)', borderRadius: 'var(--radius-control)', background: 'var(--surface-2)', color: 'var(--text)', cursor: 'pointer' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></button>)}
+        </div>
+      </Card>}
 
       {/* filter bar */}
       <HeaderRow pad="0 30px 14px 24px" align="center" style={{ flexWrap: 'wrap', gap: 9, rowGap: 8 }}>

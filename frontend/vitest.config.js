@@ -19,11 +19,13 @@ export default defineConfig({
   server: { fs: { allow: ['..'] } },
   test: {
     environment: 'jsdom',
+    environmentOptions: { jsdom: { url: 'http://localhost/' } },
     globals: true,
     include: ['src/**/__tests__/**/*.test.{js,jsx}'],
     // CSS imports (ui.jsx pulls theme.css) resolve to an empty module — the
     // tests assert logic, never computed style.
     css: false,
     clearMocks: true,
+    setupFiles: ['./test.setup.js'],
   },
 })

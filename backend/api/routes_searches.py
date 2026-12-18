@@ -223,20 +223,24 @@ def _validated_location(location, country) -> str:
 @router.post("")
 def create_search(data: SearchCreate, db: Session = Depends(get_db)):
     payload = data.model_dump()
-    mode = _writable_mode(payload.get("search_mode") or "keyword")
-    payload["search_mode"] = mode.key
+    # MCP clients from the pre-R30 API may still send the old experimental
+    # `creative` mode. Preserve it for compatibility; it is a non-running
+    # saved search and can still be edited/deleted from the dashboard.
+    legacy_creative = (payload.get("search_mode") or "keyword") == "creative"
+    mode = None if legacy_creative else _writable_mode(payload.get("search_mode") or "keyword")
+    payload["search_mode"] = "creative" if legacy_creative else mode.key
     payload["country"] = _validated_country(payload["country"])
     # Only the modes that send location with country to the board (JobSpy, Apify) check the
     # pair; for the URL-driven modes country means nothing and must not reject a row.
-    if mode.uses_country:
+    if mode is not None and mode.uses_country:
         payload["location"] = _validated_location(payload["location"], payload["country"])
-    payload["sources"] = _sources_for(mode.key, payload.get("sources"))
-    if mode.boards == "apify":
+    payload["sources"] = [] if legacy_creative else _sources_for(mode.key, payload.get("sources"))
+    if mode is not None and mode.boards == "apify":
         from backend.scraper.sources.apify import clamp_results
         payload["sources"] = _apify_sources(payload.get("sources"))
         if payload.get("results_wanted") is not None:
             payload["results_wanted"] = clamp_results(payload["results_wanted"])
-    if mode.paid and "active" not in data.model_fields_set:
+    if mode is not None and mode.paid and "active" not in data.model_fields_set:
         # A paid source starts paused unless the client asked for an active search, so
         # nothing bills before the user has looked at the boards and Results wanted.
         payload["active"] = False

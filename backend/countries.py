@@ -12,12 +12,27 @@ from typing import Optional
 
 # The value a search falls back to when nothing says where to look. It is a
 # jobspy country name, so `Country("india")` always accepts it.
-DEFAULT_COUNTRY = "india"
+DEFAULT_COUNTRY = "usa"
 
 # Routing values for other boards, not places a user picks: up to jobspy 1.3
 # US_CANADA belonged to ZipRecruiter and WORLDWIDE to LinkedIn (1.4 dropped
 # both). Neither selects an Indeed domain, so both stay out of the list.
 _INTERNAL_MEMBERS = frozenset({"US_CANADA", "WORLDWIDE"})
+
+# Small offline fallback used during health checks and minimal installs before
+# python-jobspy is installed. The scraper still uses JobSpy when available.
+_FALLBACK_COUNTRIES = {
+    "usa": ("United States", "www"), "us": ("United States", "www"),
+    "united states": ("United States", "www"), "united states of america": ("United States", "www"),
+    "canada": ("Canada", "ca"), "uk": ("United Kingdom", "uk"),
+    "united kingdom": ("United Kingdom", "uk"), "india": ("India", "www"),
+    "poland": ("Poland", "pl"), "luxembourg": ("Luxembourg", "lu"),
+    "australia": ("Australia", "au"), "germany": ("Germany", "de"),
+    "france": ("France", "fr"), "netherlands": ("Netherlands", "nl"),
+    "singapore": ("Singapore", "sg"), "ireland": ("Ireland", "ie"),
+    "switzerland": ("Switzerland", "ch"), "spain": ("Spain", "es"),
+    "italy": ("Italy", "it"), "mexico": ("Mexico", "mx"),
+}
 
 
 def _aliases(member) -> list:
@@ -26,7 +41,10 @@ def _aliases(member) -> list:
     Since jobspy 1.4 a member's value is its name ("usa", "south korea") and
     the other spellings sit in `jobspy.model.country_aliases` ("us" -> "usa").
     """
-    from jobspy import model
+    try:
+        from jobspy import model
+    except ModuleNotFoundError:
+        return [str(member.value)]
 
     name = str(member.value)
     extra = [alias for alias, target in getattr(model, "country_aliases", {}).items() if target == name]
@@ -35,11 +53,21 @@ def _aliases(member) -> list:
 
 def _member(value):
     """The jobspy Country for a name or alias, or None (case-insensitive)."""
-    from jobspy.model import Country
-
     text = str(value or "").strip()
     if not text:
         return None
+    try:
+        from jobspy.model import Country
+    except ModuleNotFoundError:
+        key = text.casefold()
+        if key not in _FALLBACK_COUNTRIES:
+            return None
+        class Fallback:
+            def __init__(self, value):
+                self.value = value
+                self.name = value.upper().replace(" ", "_")
+        canonical = "usa" if key == "us" else "uk" if key == "united kingdom" else key
+        return Fallback(canonical)
     try:
         member = Country(text)
     except ValueError:
@@ -55,7 +83,11 @@ def supported_countries() -> tuple:
     back to jobspy. `label` is the longest spelling, which reads as the full
     name of the country ("usa" -> "United States", "uk" -> "United Kingdom").
     """
-    from jobspy.model import Country
+    try:
+        from jobspy.model import Country
+    except ModuleNotFoundError:
+        return tuple(sorted(((key, label) for key, (label, _) in _FALLBACK_COUNTRIES.items()
+                             if key not in ("us", "united kingdom")), key=lambda row: row[1]))
 
     rows = [
         (str(member.value), max(_aliases(member), key=len).title())
@@ -81,12 +113,16 @@ def indeed_host(value) -> Optional[str]:
     jobspy's own Indeed scraper builds its base URL from the same tables, so a
     search URL built here reaches the domain a keyword search reaches.
     """
-    from jobspy.indeed.constant import country_codes, subdomains
-
-    member = _member(value)
-    if member is None or member not in country_codes:
-        return None
-    return f"{subdomains.get(member, country_codes[member].lower())}.indeed.com"
+    # Do not import JobSpy for this pure routing lookup. On Windows, the
+    # optional curl-cffi dependency can fail while loading its native library;
+    # host selection should remain available even when scraping is unavailable.
+    raw = getattr(value, "value", value)
+    key = str(raw or "").strip().casefold()
+    key = {"united kingdom": "uk", "united states": "usa", "us": "usa"}.get(key, key)
+    if key in _FALLBACK_COUNTRIES:
+        subdomain = _FALLBACK_COUNTRIES[key][1]
+        return "www.indeed.com" if subdomain == "www" else f"{subdomain}.indeed.com"
+    return None
 
 
 def country_from_location(location) -> str:

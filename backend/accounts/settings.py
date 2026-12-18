@@ -39,16 +39,33 @@ INHERIT = "inherit"
 OWN = "own"
 POLICY_MODES = (INHERIT, OWN)
 
-_LLM_FEATURES = ()
+_LLM_FEATURES = ("scoring", "cv_tailor", "cover_letter", "autofill", "email")
 
-PROVIDER_KEY_SETTINGS = {"gemini": "gemini_api_key"}
+# Provider ids are part of the persisted settings contract. Keep the mapping in one
+# place so account scoping, migration, API redaction, and dispatch all agree.
+PROVIDER_KEY_SETTINGS = {
+    "gemini": "gemini_api_key",
+    "claude_api": "anthropic_api_key",
+    "openai": "openai_api_key",
+    "openrouter": "openrouter_api_key",
+    "opencode_go": "opencode_api_key",
+}
 LEGACY_LLM_KEY_SETTINGS = ("llm_api_key", "llm_fallback_api_key", "scoring_llm_api_key",
                            "cv_tailor_llm_api_key", "cover_letter_llm_api_key",
                            "autofill_llm_api_key", "email_llm_api_key")
 
 
 def _llm_keys() -> list:
-    return ["gemini_api_key", "llm_model"]
+    return [
+        "llm_provider", "llm_model", "llm_effort",
+        *PROVIDER_KEY_SETTINGS.values(),
+        "llm_fallback_provider", "llm_fallback_model", "llm_fallback_effort",
+        "scoring_llm_provider", "scoring_llm_model", "scoring_llm_effort",
+        "cv_tailor_llm_provider", "cv_tailor_llm_model", "cv_tailor_llm_effort",
+        "cover_letter_llm_provider", "cover_letter_llm_model", "cover_letter_llm_effort",
+        "autofill_llm_provider", "autofill_llm_model", "autofill_llm_effort",
+        "lmstudio_base_url", "ollama_base_url",
+    ]
 
 
 # (id, label, scope, default mode, Settings-screen sections it appears in, keys)
@@ -57,6 +74,7 @@ _SECTIONS = [
     ("models", "AI", POLICY, INHERIT, ["models"], _llm_keys()),
     ("scoring", "Scoring behavior", POLICY, INHERIT, ["scoring"], [
         "scoring_default_depth", "on_save_action",
+        "fit_score_threshold",
         "scoring_rubric", "scoring_output_light", "scoring_output_full"]),
     ("default_resume", "Default résumé", OWN_ALWAYS, OWN, ["scoring"], ["default_resume_id"]),
     ("limits", "Parallel limits", OWNER_ONLY, INHERIT, ["scoring", "tailoring", "scheduler"], [
@@ -66,6 +84,8 @@ _SECTIONS = [
     ("letters", "Cover letters", POLICY, INHERIT, ["letters"], [
         "cover_letter_default_voice", "cover_letter_voice_presets", "cover_letter_prompt",
         "cover_letter_template"]),
+    ("notifications", "Notifications", POLICY, OWN, ["notifications"], [
+        "telegram_enabled", "telegram_chat_id", "digest_cron", "email_check_interval_minutes"]),
     ("last_templates", "Last picked templates", OWN_ALWAYS, OWN, [], ["resume_last_template", "cover_letter_last_template"]),
     ("autofill", "Autofill", POLICY, INHERIT, ["autofill"], [
         "autofill_default_length", "autofill_prompt", "autofill_field_patterns",

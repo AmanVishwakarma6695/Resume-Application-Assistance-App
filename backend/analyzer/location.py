@@ -938,8 +938,20 @@ def _parse_one(cleaned: str, text_joiner: str = ", ", country_hint: str = None) 
             result["arrangement"] = value
         elif kind == "metro":
             city, region, country = value
-            metro_city = metro_city or city
-            result["region"] = result["region"] or region
+            # A country-first code such as ``IN, Bengaluru`` already tells us
+            # the country but not a region.  Do not manufacture one from the
+            # metro gazetteer; the bare-city parser intentionally leaves that
+            # field empty.  An explicit region (``IN, KA, Bengaluru``) still
+            # wins, and country-last strings may use the metro's region.
+            display_city = city
+            if forced_country == "IN" and fold(token) == "bangalore":
+                # Preserve the board's spelling when an explicit Indian
+                # region is present; the canonical alias is still used for a
+                # bare ``Bangalore`` location.
+                display_city = "Bangalore"
+            metro_city = metro_city or display_city
+            if not forced_country or result["region"]:
+                result["region"] = result["region"] or region
             result["country"] = result["country"] or country
             country_strong = country_strong or bool(country)
         elif kind == "country":
@@ -1037,7 +1049,11 @@ def _parse_one(cleaned: str, text_joiner: str = ", ", country_hint: str = None) 
             and text_joiner.strip()):
         text_parts = [text_parts[0]] + [t for t in text_parts[1:] if _known_city(t)]
 
-    if text_parts:
+    if metro_city:
+        # Extra text around a known metro is commonly the written-out region
+        # (``Bengaluru, Karnataka``).  It must not replace the known city.
+        result["city"] = metro_city
+    elif text_parts:
         city = _METRO_TAIL.sub("", text_joiner.join(text_parts)).strip()
         folded = fold(city)
         metro = METROS.get(folded) or METROS.get(re.sub(r"^greater\s+", "", folded))

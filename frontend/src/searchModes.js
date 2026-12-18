@@ -4,6 +4,7 @@
 // One mode per line, plain literals: the test reads this file with a regex.
 export const SEARCH_MODES = [
   { key: 'keyword', label: 'Keyword (JobSpy)', badge: 'JOBSPY', cls: 'sm-keyword', extension: false, needsQuery: false, needsTerm: false, sources: ['linkedin', 'indeed', 'naukri', 'google'] },
+  { key: 'llm_assisted', label: 'AI-assisted search', badge: 'AI SEARCH', cls: 'sm-llm', extension: false, needsQuery: false, needsTerm: true, sources: ['linkedin', 'indeed', 'naukri', 'google'] },
   { key: 'levels_fyi', label: 'Levels.fyi', badge: 'LEVELS.FYI', cls: 'sm-levels', extension: false, needsQuery: false, needsTerm: false, sources: [] },
   { key: 'linkedin_personal', label: 'LinkedIn Personal', badge: 'LINKEDIN PERSONAL', cls: 'sm-lipersonal', extension: false, needsQuery: false, needsTerm: false, sources: ['recommended', 'top-applicant'] },
   { key: 'jobright', label: 'Jobright.ai', badge: 'JOBRIGHT.AI', cls: 'sm-jobright', extension: false, needsQuery: false, needsTerm: false, sources: [] },

@@ -64,6 +64,9 @@ SEARCH_MODES: dict[str, SearchMode] = {m.key: m for m in (
     SearchMode("keyword", "Keyword (JobSpy)", "jobspy", log_source="jobspy", shareable=True,
                takes_proxy=True, uses_country=True, boards="jobspy",
                fetch_params=(("results_wanted", 50), ("hours_old", 24))),
+    SearchMode("llm_assisted", "AI-assisted search", "llm_assisted", log_source="llm_assisted",
+               uses_country=True, needs_term=True, boards="jobspy",
+               fetch_params=(("results_wanted", 50), ("hours_old", 24))),
     SearchMode("levels_fyi", "Levels.fyi", "levelsfyi", shareable=True, background_test=True,
                needs_url=True),
     # The account's own LinkedIn session: never shared.

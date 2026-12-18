@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback, useRef, lazy, Suspense } from 
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import {
   Newspaper, Search, Building2, Send, FileUser, Mail,
-  Fingerprint, ChartLine,
+  Fingerprint, ChartLine, UserRound,
 } from 'lucide-react'
 import api from './api'
 import { useTheme, themeAttrs, appearanceTitle, MODE_ICON } from './theme'
@@ -29,6 +29,7 @@ const GROUPS = [
     { to: '/cover-letters', label: 'Cover Letters', ready: true, countKey: 'letters', Icon: Mail },
   ]},
   { label: 'You', items: [
+    { to: '/profile', label: 'My Profile', ready: true, Icon: UserRound },
     { to: '/persona', label: 'Persona', ready: true, Icon: Fingerprint },
     { to: '/stats', label: 'Stats', ready: true, Icon: ChartLine },
   ]},

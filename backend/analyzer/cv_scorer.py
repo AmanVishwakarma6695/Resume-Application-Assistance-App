@@ -4,6 +4,8 @@ import asyncio
 import json
 import logging
 import time
+from datetime import datetime, timezone, timedelta
+from types import SimpleNamespace
 from backend.analyzer.llm_client import call_llm, llm_feature
 from backend.analyzer.llm_logger import log_llm_call
 from backend.analyzer.model_json import UNPARSEABLE_MESSAGE, parse_model_json
@@ -608,6 +610,7 @@ async def _analyze_unscored_jobs(status: str, attempted: set):
 
     batch_size = 20
     total_scored = 0
+    pending_alerts = []
 
     # -- Phase 0: per-run constants (short session, no network) --------------
     db = SessionLocal()
@@ -804,6 +807,13 @@ async def _analyze_unscored_jobs(status: str, attempted: set):
                         f"Scored {job.company} - {job.title}: "
                         f"{score_summary}, Best={result.get('best_cv', '')}"
                     )
+                    discovered = job.discovered_at
+                    if (getattr(job, "status", "") == "new" and not getattr(job, "saved", False)
+                            and discovered):
+                        if discovered.tzinfo is None:
+                            discovered = discovered.replace(tzinfo=timezone.utc)
+                        if datetime.now(timezone.utc) - discovered <= timedelta(hours=ALERT_MAX_AGE_HOURS):
+                            pending_alerts.append(SimpleNamespace(id=job.id, title=job.title, company=job.company))
                 else:
                     # Transient LLM failure: do NOT persist a _skipped sentinel, so
                     # the next scheduler pass retries this job.
@@ -827,6 +837,14 @@ async def _analyze_unscored_jobs(status: str, attempted: set):
         db.commit()
     finally:
         db.close()
+
+    if pending_alerts:
+        try:
+            from backend.notifier.telegram import send_job_alert
+            for job in pending_alerts:
+                await send_job_alert({"job": job})
+        except Exception as exc:
+            logger.warning("Could not send score alerts: %s", exc)
 
 
 async def score_single_job(job_id: str, cv_ids: list = None, depth: str = "full"):

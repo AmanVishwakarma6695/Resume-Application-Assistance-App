@@ -387,6 +387,8 @@ async def run(search: Search, shared=None) -> dict:
                         continue
                     candidates.append(j)
                 candidates = candidates[:search.results_wanted or 100]
+                from backend.scraper._shared.analysis import prefetch_h1b
+                await prefetch_h1b([j.get("company") for j in candidates])
                 # A single search calls exactly as before; only a shared fetch passes its cache
                 # and its stop.
                 extra = {"cache": detail_cache, "halt": halt} if detail_cache is not None else {}
@@ -459,6 +461,8 @@ async def run(search: Search, shared=None) -> dict:
                     # Every listing on the board is remote, so the remote flag is the source's
                     # own fact, not left to the location text ("Worldwide (no restrictions)").
                     await analyze_inline(job, db=db, arrangement=True)
+                    from backend.analyzer.h1b_checker import check_job_h1b
+                    await check_job_h1b(job, db)
                 except Exception as e:
                     logger.warning(f"trulyremote inline analysis failed for {j['title']}: {e}")
 
