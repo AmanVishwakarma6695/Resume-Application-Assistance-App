@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The Navigator mark, the same artwork the Chrome extension ships -->
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16.png" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/png" sizes="128x128" href="/favicon-128.png" />
+    <link rel="apple-touch-icon" href="/favicon-128.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <!-- Newsreader/Public Sans/JetBrains Mono are the default theme's three faces;
+         IBM Plex Sans/Mono are SaaS's pair and Geist/Geist Mono are Cobalt's. -->
+    <link href="https://fonts.googleapis.com/css2?family=Newsreader:opsz,wght@6..72,300..600&family=Public+Sans:wght@300..700&family=JetBrains+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+    <title>JobNavigator Dashboard</title>
+    <!-- No-flash boot: sets data-appearance/data-theme/.dark before the bundle paints.
+         Keep in step with theme.js's migrateKeys()/readMode()/readTheme() — same steps, same order, or the ground flashes. -->
+    <script>
+      (function () {
+        try {
+          var d = document.documentElement, s = window.localStorage;
+          /* jobnavigator_appearance holds light|dark|system; jobnavigator_theme
+             holds the palette (migrated from jobnavigator_skin). */
+          var m = s.getItem('jobnavigator_appearance');
+          var oldMode = s.getItem('jobnavigator_theme');
+          if (m !== 'light' && m !== 'dark' && m !== 'system'
+              && (oldMode === 'light' || oldMode === 'dark' || oldMode === 'system')) {
+            m = oldMode; s.setItem('jobnavigator_appearance', m);
+          }
+          var oldTheme = s.getItem('jobnavigator_skin');
+          if (oldTheme !== null) { s.setItem('jobnavigator_theme', oldTheme); s.removeItem('jobnavigator_skin'); }
+          if (m !== 'light' && m !== 'dark' && m !== 'system') {
+            /* migrates the legacy dark_mode boolean */
+            m = s.getItem('jobnavigator_dark_mode') === 'true' ? 'dark' : 'light';
+            s.setItem('jobnavigator_appearance', m);
+          }
+          var r = m === 'system'
+            ? (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+            : m;
+          d.setAttribute('data-appearance', r);
+          d.setAttribute('data-theme', 'default');
+          d.classList.toggle('dark', r === 'dark');
+        } catch (e) { /* private mode / storage blocked: the default light theme paints */ }
+      })();
+    </script>
+    <!-- The only place a palette value is written outside theme.css: the --bg
+         values, so the pre-mount ground matches. `:root[...]` is (0,2,0),
+         which beats index.css's `html.dark` (0,1,1) deterministically whatever
+         order Vite emits the stylesheets in; both shells cover the viewport with
+         their own ground, so this is only ever visible before React mounts.
+         Every theme moves --bg, so every theme needs its pair of rules here —
+         tone1/tone2/tone3 are the OKLab ramp from the default ground to the
+         editorial board's, so keep them in step with theme.css's tone blocks. -->
+    <style>
+      :root[data-appearance="light"] { background: #fcfbf7 }
+      :root[data-appearance="dark"] { background: #1e1c17 }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
