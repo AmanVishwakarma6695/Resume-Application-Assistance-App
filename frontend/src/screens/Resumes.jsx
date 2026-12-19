@@ -298,7 +298,12 @@ export default function V2Resumes() {
           )}
       </div>
 
-      {addOpen && <AddModal onClose={() => setAddOpen(false)} onCreated={(id) => { setAddOpen(false); openResume(id) }} />}
+      {addOpen && <AddModal onClose={() => setAddOpen(false)} onCreated={(id) => {
+        setAddOpen(false)
+        window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+        window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
+        openResume(id)
+      }} />}
       <ToastStack toasts={toasts} onClose={dismissToast} />
     </div>
   )

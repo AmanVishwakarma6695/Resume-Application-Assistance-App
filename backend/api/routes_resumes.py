@@ -865,6 +865,9 @@ def create_resume(body: dict, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(resume)
     _adopt_first_own_resume(db, resume)
+    if resume.is_base:
+        from backend.api.routes_jobs import sync_jobs_for_resume_change
+        sync_jobs_for_resume_change(db, json_data=resume.json_data, trigger_scrape=bool(resume.json_data))
     return _resume_to_dict(resume, include_json_data=True)
 
 
@@ -1335,6 +1338,12 @@ def update_resume(resume_id: str, body: dict, db: Session = Depends(get_db)):
     resume.updated_at = utcnow()
     db.commit()
     db.refresh(resume)
+    if resume.is_base and "json_data" in body:
+        from backend.api.routes_jobs import sync_jobs_for_resume_change
+        sync_jobs_for_resume_change(db, json_data=resume.json_data, trigger_scrape=False)
+    else:
+        from backend.api.routes_jobs import invalidate_resume_match_cache
+        invalidate_resume_match_cache()
     return _resume_to_dict(resume, include_json_data=True)
 
 
@@ -1357,6 +1366,8 @@ def delete_resume(resume_id: str, db: Session = Depends(get_db)):
     for jid in job_ids:
         _clear_orphan_tailored_score(db, jid)
     db.commit()
+    from backend.api.routes_jobs import invalidate_resume_match_cache
+    invalidate_resume_match_cache()
     return {"deleted": True, "id": resume_id, "children_deleted": len(children)}
 
 
@@ -1883,6 +1894,8 @@ async def import_pdf(file: UploadFile = File(...), db: Session = Depends(get_db)
     db.commit()
     db.refresh(resume)
     _adopt_first_own_resume(db, resume)
+    from backend.api.routes_jobs import sync_jobs_for_resume_change
+    sync_jobs_for_resume_change(db, json_data=resume.json_data, trigger_scrape=True)
 
     return _resume_to_dict(resume, include_json_data=True)
 

@@ -402,7 +402,14 @@ export default function ResumeEditor() {
   // QA F7 / R6-01: the patch the timer still owes, so a switch can send it first
   const pendingSave = useRef(null)
   const sendSave = useCallback(async (patch) => {
-    try { await api.patch(`/resumes/${id}`, patch); setSavedAt(new Date().toISOString()) }
+    try {
+      await api.patch(`/resumes/${id}`, patch)
+      setSavedAt(new Date().toISOString())
+      if ('json_data' in patch) {
+        window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+        window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
+      }
+    }
     catch (e) { console.error(e); setSavedAt(null); pushToast({ kind: 'error', msg: `Save failed — your last edit is not stored. ${e.response?.data?.detail || e.message || ''}`.trim() }) }
     setSaving(false)
   }, [id])  // eslint-disable-line react-hooks/exhaustive-deps

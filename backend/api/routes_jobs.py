@@ -126,6 +126,74 @@ _RESUME_MATCH_CACHE: dict[tuple, tuple[float, list, dict]] = {}
 _RESUME_MATCH_TTL = 60.0
 
 
+def invalidate_resume_match_cache() -> None:
+    """Clear cached resume-to-job match indexes immediately after a resume or Persona change."""
+    with _RESUME_MATCH_LOCK:
+        _RESUME_MATCH_CACHE.clear()
+
+
+def sync_jobs_for_resume_change(db: Session, *, json_data: dict | None = None, trigger_scrape: bool = True) -> None:
+    """Invalidate resume match cache, align active keyword searches to new roles, and kick off a background refresh."""
+    import asyncio
+    import os
+    from backend.analyzer.resume_profile import extract_profile_from_json, load_resume_profile
+    from backend.models.db import Search
+
+    invalidate_resume_match_cache()
+    focused = extract_profile_from_json(json_data) if isinstance(json_data, dict) and json_data else None
+    profile = focused if (focused and focused.is_populated) else load_resume_profile(db)
+    if not profile or not profile.is_populated or not profile.search_query:
+        return
+
+    kw_searches = db.query(Search).filter(
+        Search.search_mode == "keyword",
+        Search.active == True,  # noqa: E712
+    ).all()
+    if not kw_searches:
+        return
+
+    changed = False
+    target_kws = profile.roles[:6] if profile.roles else []
+    for sr in kw_searches:
+        if (sr.search_term or "").strip().lower() != profile.search_query.strip().lower():
+            sr.search_term = profile.search_query.strip()
+            changed = True
+        if target_kws and list(sr.title_include_keywords or []) != target_kws:
+            sr.title_include_keywords = target_kws
+            changed = True
+    if changed:
+        db.commit()
+
+    if not trigger_scrape or os.getenv("PYTEST_CURRENT_TEST"):
+        return
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return
+
+    sr = kw_searches[0]
+    search_id = str(sr.id)
+    search_name = sr.name
+
+    async def _do():
+        from backend.scraper.orchestrator import _run_search_by_id, summarize_search_run
+        result = await _run_search_by_id(search_id, auto_score=False)
+        invalidate_resume_match_cache()
+        return summarize_search_run(search_name, result)
+
+    try:
+        from backend.job_monitor import launch_background, JobAlreadyRunningError
+        launch_background(
+            "search_run",
+            _do,
+            trigger="manual",
+            scope_key=search_id,
+            meta={"search": search_name},
+        )
+    except Exception as exc:
+        logger.debug("Skipped auto search run after resume update: %s", exc)
+
+
 def _resume_match_context(db):
     """Load active resume/persona profile once per request for filtering & skill annotation."""
     from backend.analyzer.resume_profile import load_resume_profile

@@ -201,7 +201,14 @@ export default function Persona() {
     clearTimeout(timers.current[key]?.timer)
     const timer = setTimeout(async () => {
       delete timers.current[key]
-      try { await api.patch('/persona', { [key]: body }); flash() }
+      try {
+        await api.patch('/persona', { [key]: body })
+        flash()
+        if (key === 'resume_content' || key === 'preferences') {
+          window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+          window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
+        }
+      }
       catch (e) {
         console.error(`persona ${key}`, e)
         pushToast({ kind: 'error', msg: 'Could not save your changes' + (typeof e?.response?.data?.detail === 'string' ? ' — ' + e.response.data.detail : '') })
@@ -258,6 +265,8 @@ export default function Persona() {
     try {
       await api.patch('/persona', payload)
       flash()
+      window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+      window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
     } catch (e) {
       console.error('persona saveAll', e)
       pushToast({ kind: 'error', msg: 'Could not save your changes' + (typeof e?.response?.data?.detail === 'string' ? ' — ' + e.response.data.detail : '') })
@@ -298,6 +307,8 @@ export default function Persona() {
         delete timers.current[k]
       })
       setP(data.persona)
+      window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+      window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
       const s = data.summary || {}
       pushToast({
         kind: 'success',

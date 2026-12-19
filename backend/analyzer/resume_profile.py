@@ -153,6 +153,25 @@ def _ingest_resume_json(data: dict, roles: list[str], seen_roles: set[str],
                 skills.append(tok)
 
 
+def _is_sample_resume(res) -> bool:
+    try:
+        from backend.seed import is_sample_resume
+        return bool(is_sample_resume(res))
+    except Exception:
+        return False
+
+
+def extract_profile_from_json(data: dict) -> ResumeProfile:
+    """Build a ResumeProfile from a single resume or persona content dict."""
+    roles: list[str] = []
+    seen_roles: set[str] = set()
+    skills: list[str] = []
+    seen_skills: set[str] = set()
+    _ingest_resume_json(data or {}, roles, seen_roles, skills, seen_skills)
+    search_query = roles[0] if roles else " ".join(skills[:3])
+    return ResumeProfile(roles=roles, skills=skills, search_query=search_query.strip())
+
+
 def load_resume_profile(db) -> ResumeProfile:
     """Build a deterministic ResumeProfile from default/base resumes, Persona, and active companies."""
     roles: list[str] = []
@@ -186,10 +205,17 @@ def load_resume_profile(db) -> ResumeProfile:
         .order_by(Resume.updated_at.desc())
         .all()
     )
-    if default_id and default_id != "persona":
-        base_resumes.sort(key=lambda r: 0 if str(r.id) == default_id else 1)
+    own_resumes = [r for r in base_resumes if not _is_sample_resume(r)]
+    # Ignore the seeded "Sample PM" once the account has any own base resume or populated Persona.
+    if own_resumes or roles or skills:
+        active_resumes = own_resumes
+    else:
+        active_resumes = base_resumes
 
-    for res in base_resumes:
+    if default_id and default_id != "persona":
+        active_resumes.sort(key=lambda r: 0 if str(r.id) == default_id else 1)
+
+    for res in active_resumes:
         _ingest_resume_json(res.json_data or {}, roles, seen_roles, skills, seen_skills)
 
     tracked: set[str] = set()

@@ -58,3 +58,51 @@ def test_evaluate_job_match_empty_profile_passes():
     empty = ResumeProfile()
     out = evaluate_job_match("Any Role", "Any Co", "", empty)
     assert out["matched"] is True
+
+
+def test_adding_new_resume_replaces_sample_and_updates_jobs_feed(client, test_db):
+    from backend.models.db import Resume, Search
+    from backend.seed import MOCK_RESUME_JSON, SAMPLE_RESUME_NAME
+
+    sample = Resume(name=SAMPLE_RESUME_NAME, is_base=True, json_data=MOCK_RESUME_JSON)
+    kw_search = Search(name="Keyword Search", search_mode="keyword", search_term="Product manager", active=True)
+    test_db.add_all([sample, kw_search])
+    test_db.commit()
+
+    make_job(
+        test_db,
+        title="Product Manager",
+        company="Swiggy",
+        description="Own product roadmap, OKRs, and PRDs.",
+    )
+    make_job(
+        test_db,
+        title="Go Systems Engineer",
+        company="Razorpay",
+        description="Build distributed Go microservices using Kubernetes and Kafka.",
+    )
+
+    before = [j["title"] for j in client.get("/api/jobs?resume_match=true").json()["jobs"]]
+    assert before == ["Product Manager"]
+
+    resp = client.post(
+        "/api/resumes",
+        json={
+            "name": "Go Backend Resume",
+            "is_base": True,
+            "json_data": {
+                "summary": "Systems Engineer specializing in Go distributed services",
+                "experience": [{"title": "Go Systems Engineer", "company": "Acme"}],
+                "skills": {"Languages": "Go, Kubernetes, Kafka"},
+            },
+        },
+    )
+    assert resp.status_code == 201
+
+    after = [j["title"] for j in client.get("/api/jobs?resume_match=true").json()["jobs"]]
+    assert after == ["Go Systems Engineer"]
+
+    test_db.expire_all()
+    updated_search = test_db.query(Search).filter(Search.id == kw_search.id).one()
+    assert updated_search.search_term == "Systems Engineer"
+    assert "Go Systems Engineer" in (updated_search.title_include_keywords or [])

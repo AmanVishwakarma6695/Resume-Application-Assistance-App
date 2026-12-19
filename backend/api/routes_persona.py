@@ -66,6 +66,12 @@ def update_persona(updates: dict, db: Session = Depends(get_db)):
     p.updated_at = utcnow()
     db.commit()
     db.refresh(p)
+    if "resume_content" in updates or "preferences" in updates:
+        from backend.api.routes_jobs import sync_jobs_for_resume_change
+        sync_jobs_for_resume_change(db, json_data=p.resume_content, trigger_scrape=False)
+    else:
+        from backend.api.routes_jobs import invalidate_resume_match_cache
+        invalidate_resume_match_cache()
     return _to_dict(p)
 
 
@@ -272,6 +278,8 @@ async def import_persona(request: Request, file: Optional[UploadFile] = File(Non
 
     db.commit()
     db.refresh(p)
+    from backend.api.routes_jobs import sync_jobs_for_resume_change
+    sync_jobs_for_resume_change(db, json_data=content, trigger_scrape=True)
     logger.info(f"Persona imported from {source}")
     return {"persona": _to_dict(p), "summary": _import_summary(contact, content, source)}
 
