@@ -56,7 +56,7 @@ export default function LoginModal({ onSuccess }) {
         <>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             {/* ui: keep — the sign-in wordmark is serif 23/28px; the Heading scale is 18/19/22 */}
-            <span style={{ fontFamily: 'var(--serif)', fontSize: 23, fontWeight: 400, letterSpacing: '-.02em', lineHeight: '28px' }}>JobNavigator</span>
+            <span style={{ fontFamily: 'var(--serif)', fontSize: 23, fontWeight: 400, letterSpacing: '-.02em', lineHeight: '28px' }}>JS</span>
             <span style={{ fontSize: 12.5, color: 'var(--muted)', lineHeight: 1.5, textWrap: 'pretty' }}>
               Enter your dashboard API key — you can view or change it later in Settings.
             </span>

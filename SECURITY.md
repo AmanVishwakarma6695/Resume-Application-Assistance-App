@@ -1,6 +1,6 @@
 # Security
 
-JobNavigator is a personal, self-hosted project maintained on a best-effort basis. There are no security guarantees, no SLA and no bug bounty. Run it at your own risk.
+JS is a personal, self-hosted project maintained on a best-effort basis. There are no security guarantees, no SLA and no bug bounty. Run it at your own risk.
 
 ## Supported versions
 

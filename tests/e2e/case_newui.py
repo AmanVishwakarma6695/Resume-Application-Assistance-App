@@ -25,8 +25,8 @@ from _suite import case
 import _common as C
 import h
 
-NEWUI_TITLE = 'Welcome to the new JobNavigator'
-TOUR_TITLE = 'Welcome to JobNavigator'
+NEWUI_TITLE = 'Welcome to the new JS'
+TOUR_TITLE = 'Welcome to JS'
 SEEN_KEY = 'jobnavigator_newui_seen'
 TELEMETRY_TITLE = 'Allow anonymous telemetry?'   # TelemetryChoice.jsx, asked of the owner once
 VERSION = '3.1'

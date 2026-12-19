@@ -1,6 +1,6 @@
-# JobNavigator
+# JS
 
-<h3 align="center"><a href="https://vesaias.github.io/JobNavigator-demo/">JobNavigator Demo</a></h3>
+<h3 align="center"><a href="https://vesaias.github.io/JobNavigator-demo/">JS Demo</a></h3>
 
 **Self-hosted, multi-account job-hunt automation.**
 
@@ -11,7 +11,7 @@ Scrape career pages and aggregators, score jobs against your résumés with an L
 Follow steps here manually or ask AI to: [Upgrading from 2.x](CHANGELOG.md#upgrading-from-2x)
 
 <p align="center">
-  <img src="docs/demo.gif" alt="JobNavigator — feed, scoring, tailoring, applications" width="100%">
+  <img src="docs/demo.gif" alt="JS — feed, scoring, tailoring, applications" width="100%">
 </p>
 
 <p align="center">
@@ -178,7 +178,7 @@ The full walkthrough, screen by screen, is in [docs/GETTING-STARTED.md](docs/GET
 
 ## Chrome Extension ("The Navigator")
 
-- Unblocks the posting preview: frame-blocking headers are lifted only for frames the dashboard itself opens (scoped to your JobNavigator host); every other page keeps its own headers.
+- Unblocks the posting preview: frame-blocking headers are lifted only for frames the dashboard itself opens (scoped to your JS host); every other page keeps its own headers.
 - Captures job ids while you browse `linkedin.com/jobs/collections/*` and imports them with full details.
 - Fills ATS forms and drafts answers to free-text questions from your Persona and Q&A bank (toggle in the popup; model and prompt in Settings › AI).
 

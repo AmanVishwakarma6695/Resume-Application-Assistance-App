@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useLocation } from 'react-router-dom'
 
-const APP = 'JobNavigator'
+const APP = 'JS'
 
 // Longest prefix wins, so /resumes/:id falls back to "Resume" until the
 // editor loads and names the actual document.

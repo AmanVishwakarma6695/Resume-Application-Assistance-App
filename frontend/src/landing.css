@@ -1,4 +1,4 @@
-/* Landing page styles matching JobNavigator Paper design tokens (.jn-v2).
+/* Landing page styles matching JS Paper design tokens (.jn-v2).
    All colors, fonts, borders, and shadows reference existing .jn-v2 CSS variables.
    Selectors inside .jn-landing use (0,2,0)+ specificity so .jn-v2 a rules never
    override button/nav/footer ink colors. */

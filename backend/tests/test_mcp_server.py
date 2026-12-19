@@ -37,7 +37,7 @@ def test_initialize_handshake(client):
                                        "clientInfo": {"name": "test", "version": "0"}})
     assert resp.status_code == 200, resp.text
     result = resp.json()["result"]
-    assert result["serverInfo"]["name"] == "JobNavigator"
+    assert result["serverInfo"]["name"] == "JS"
     assert "tools" in result["capabilities"]
 
 

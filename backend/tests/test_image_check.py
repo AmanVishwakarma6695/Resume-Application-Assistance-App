@@ -167,7 +167,7 @@ def test_health_keeps_its_fields_and_reports_a_match(api_client, monkeypatch):
     monkeypatch.setattr(image_check, "image_status",
                         lambda: check(PINS, installed=_installed(), can_import=lambda m: True))
     body = api_client.get("/health").json()
-    assert body["status"] == "ok" and body["service"] == "JobNavigator"
+    assert body["status"] == "ok" and body["service"] == "JS"
     assert body["version"] == APP_VERSION
     assert body["image_outdated"] is False
     assert body["image_message"] is None

@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { versionWarning, useVersionWarning, FIX } from '../versionCheck'
 
-const MATCH = { status: 'ok', service: 'JobNavigator', version: '3.0', image_outdated: false, image_message: null, image_details: [] }
+const MATCH = { status: 'ok', service: 'JS', version: '3.0', image_outdated: false, image_message: null, image_details: [] }
 const OUTDATED = {
   ...MATCH,
   image_outdated: true,

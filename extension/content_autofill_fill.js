@@ -580,7 +580,7 @@
     });
   }
 
-  // Bridge for the JobNavigator dashboard to trigger batch auto-apply via the extension.
+  // Bridge for the JS dashboard to trigger batch auto-apply via the extension.
   if (window.top === window) {
     window.addEventListener('message', (ev) => {
       if (ev.source !== window || ev.origin !== window.location.origin) return;

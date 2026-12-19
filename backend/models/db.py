@@ -1,4 +1,4 @@
-"""All SQLAlchemy models for JobNavigator."""
+"""All SQLAlchemy models for JS."""
 import re
 import uuid
 from contextlib import contextmanager

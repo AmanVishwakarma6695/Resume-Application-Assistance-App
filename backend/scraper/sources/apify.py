@@ -533,7 +533,7 @@ def _client(token: str, read_timeout: float) -> httpx.AsyncClient:
     # The key goes in a header, never in the URL, so httpx errors and logs cannot show it.
     return httpx.AsyncClient(
         timeout=httpx.Timeout(30, read=read_timeout),
-        headers={"Authorization": f"Bearer {token}", "User-Agent": "JobNavigator/1.0 (+apify source)"},
+        headers={"Authorization": f"Bearer {token}", "User-Agent": "JS/1.0 (+apify source)"},
     )
 
 

@@ -13,7 +13,7 @@ from _suite import case
 import _common as C
 import h
 
-TITLE = 'Welcome to JobNavigator'
+TITLE = 'Welcome to JS'
 KEYS = ['jobnavigator_welcomed', 'jobnavigator_v2_welcome_seen', 'jobnavigator_welcome_seen']
 CLOSE = '[aria-label="Close"]'
 

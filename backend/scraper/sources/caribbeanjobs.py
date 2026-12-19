@@ -46,7 +46,7 @@ _DETAIL_JITTER = 0.25
 # Test previews read at most this many detail pages, so one click can't fetch a hundred.
 PREVIEW_DETAIL_LIMIT = 20
 _DROP_PARAMS = {"page"}
-_UA = "JobNavigator/1.0 (+https://github.com/vesaias/JobNavigator)"
+_UA = "JS/1.0 (+https://github.com/vesaias/JobNavigator)"
 
 # The run error, Test error and health reason when the board answers with a Cloudflare
 # challenge (seen from our install on every request, with any User-Agent). The scraper does

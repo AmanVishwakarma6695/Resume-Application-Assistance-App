@@ -14,7 +14,7 @@ export function updateSummary(u) {
     const n = u.behind_by
     return n ? `${n} new commit${n === 1 ? '' : 's'} on ${u.branch || 'main'}` : `New commits on ${u.branch || 'main'}`
   }
-  return u.latest?.version ? `JobNavigator ${u.latest.version} is available` : 'A new release is available'
+  return u.latest?.version ? `JS ${u.latest.version} is available` : 'A new release is available'
 }
 
 // What the toast remembers, so each new release or head commit is announced once per browser.

@@ -34,13 +34,13 @@ export default function NewUiModal({ onClose }) {
     // Same contract as WelcomeModal: scrim click and Escape both close, and the
     // Escape listener is registered in the CAPTURE phase because this overlay
     // mounts above a screen that already claimed the key (R4-E2E-01).
-    <ModalPanel width={460} title="Welcome to the new JobNavigator" onClose={onClose} escapeCapture zIndex={9998}
+    <ModalPanel width={460} title="Welcome to the new JS" onClose={onClose} escapeCapture zIndex={9998}
       labelledBy={TITLE_ID}
       scrimProps={{ className: 'jn-v2', ...themeAttrs(look) }}
       scrimStyle={{ padding: 16 }}
       style={{ maxWidth: '100%', overflow: 'hidden' }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, padding: '20px 24px 4px' }}>
-        <Heading size={19} id={TITLE_ID}>Welcome to the new JobNavigator</Heading>
+        <Heading size={19} id={TITLE_ID}>Welcome to the new JS</Heading>
         <IconButton title="Close" onClick={onClose} style={{ marginLeft: 'auto' }}>✕</IconButton>
       </div>
 

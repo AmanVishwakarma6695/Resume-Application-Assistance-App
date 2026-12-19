@@ -1,4 +1,4 @@
-// Background service worker for JobNavigator Chrome Extension
+// Background service worker for JS Chrome Extension
 // Handles context menu and background operations
 
 // The Job Feed previews postings in an iframe, which most career sites refuse
@@ -78,7 +78,7 @@ function setupFrameRules() {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  console.log('JobNavigator extension installed');
+  console.log('JS extension installed');
   setupFrameRules();
 });
 

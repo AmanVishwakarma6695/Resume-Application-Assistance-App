@@ -1,4 +1,4 @@
-/* The page reset JobNavigator sits on.
+/* The page reset JS sits on.
 
    Until 3.0 this file was `@tailwind base/components/utilities` for the classic
    dashboard. The classic UI is gone and nothing uses a utility class any more, but

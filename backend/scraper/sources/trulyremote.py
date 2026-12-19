@@ -31,7 +31,7 @@ logger = logging.getLogger("jobnavigator.trulyremote")
 
 BASE = "https://trulyremotework.com"
 ROSTER_URL = f"{BASE}/llms-full.txt"
-_UA = "JobNavigator/1.0 (+https://github.com/vesaias/JobNavigator)"
+_UA = "JS/1.0 (+https://github.com/vesaias/JobNavigator)"
 _DETAIL_CONCURRENCY = 2              # gentle: the board is small and invites ingestion
 _DETAIL_DELAY = (0.8, 1.2)           # seconds between detail fetches (jittered)
 _RATE_LIMIT_TRIES = 3

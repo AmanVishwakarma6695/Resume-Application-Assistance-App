@@ -231,7 +231,7 @@ export default function Landing() {
       <header className="jn-land-nav">
         <div className="jn-land-container jn-land-nav-inner">
           <Link to="/" className="jn-land-brand">
-            JobNavigator
+            JS
           </Link>
 
           <nav className="jn-land-navlinks" aria-label="Landing navigation">
@@ -334,7 +334,7 @@ export default function Landing() {
             </a>
           </div>
 
-          <div className="jn-land-hero-frame" aria-label="JobNavigator application preview">
+          <div className="jn-land-hero-frame" aria-label="JS application preview">
             <div className="jn-land-frame-top">
               <div className="jn-land-dots" aria-hidden="true">
                 <span />
@@ -342,14 +342,14 @@ export default function Landing() {
                 <span />
               </div>
               <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--muted)' }}>
-                JobNavigator · Live Workspace
+                JS · Live Workspace
               </span>
               <span style={{ width: 39 }} />
             </div>
 
             <div className="jn-land-app-shell">
               <aside className="jn-land-mini-rail" aria-hidden="true">
-                <div className="jn-land-mini-brand">JobNavigator</div>
+                <div className="jn-land-mini-brand">JS</div>
 
                 <div className="jn-land-mini-group">
                   <div className="jn-land-mini-glabel">Find</div>
@@ -923,7 +923,7 @@ export default function Landing() {
       <footer className="jn-land-footer">
         <div className="jn-land-container jn-land-footer-inner">
           <Link to="/" className="jn-land-brand">
-            JobNavigator
+            JS
           </Link>
 
           <div className="jn-land-footer-links">

@@ -18,7 +18,7 @@ describe('updateSummary', () => {
     expect(updateSummary({ ...COMMITS, update_available: null })).toBeNull()
   })
   it('names the release or counts the commits', () => {
-    expect(updateSummary(RELEASE)).toBe('JobNavigator 3.2 is available')
+    expect(updateSummary(RELEASE)).toBe('JS 3.2 is available')
     expect(updateSummary(COMMITS)).toBe('5 new commits on main')
     expect(updateSummary({ ...COMMITS, behind_by: 1 })).toBe('1 new commit on main')
   })
@@ -32,7 +32,7 @@ describe('useUpdateNotice', () => {
     const push = vi.fn()
     renderHook(() => useUpdateNotice(push))
     await waitFor(() => expect(push).toHaveBeenCalledTimes(1))
-    expect(push.mock.calls[0][0].msg).toContain('JobNavigator 3.2 is available')
+    expect(push.mock.calls[0][0].msg).toContain('JS 3.2 is available')
     renderHook(() => useUpdateNotice(push))
     await waitFor(() => expect(api.get).toHaveBeenCalledTimes(2))
     expect(push).toHaveBeenCalledTimes(1)

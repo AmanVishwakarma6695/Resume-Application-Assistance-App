@@ -80,7 +80,7 @@ async def _fetch_all(search: Search, wanted: int | None = None) -> list[dict]:
     wanted = wanted or search.results_wanted or 100
     out: list[dict] = []
     offset = 0
-    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "JobNavigator/1.0 (+freehire source)"}) as client:
+    async with httpx.AsyncClient(timeout=30, headers={"User-Agent": "JS/1.0 (+freehire source)"}) as client:
         for _ in range(_MAX_PAGES):
             if len(out) >= wanted:
                 break
