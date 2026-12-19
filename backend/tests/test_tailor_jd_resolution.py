@@ -9,6 +9,10 @@ def _job(description=None, url=None, cached=None):
     j.url = url
     j.apply_url = None   # a Job has it; an unset MagicMock attribute would read as a link
     j.cached_page_text = cached
+    j.title = None
+    j.company = None
+    j.location = None
+    j.remote_type = None
     return j
 
 
