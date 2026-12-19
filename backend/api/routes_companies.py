@@ -143,9 +143,12 @@ async def _probe_ats_boards(query: str) -> list[tuple[str, bool, str]]:
         return None
 
     import asyncio
-    async with httpx.AsyncClient(timeout=5, follow_redirects=True) as client:
-        res = await asyncio.gather(*(_one(client, a, b, t) for a, b, t in probes))
-    return [r for r in res if r is not None]
+    try:
+        async with httpx.AsyncClient(timeout=5, follow_redirects=True) as client:
+            res = await asyncio.gather(*(_one(client, a, b, t) for a, b, t in probes))
+        return [r for r in res if r is not None]
+    except Exception:
+        return []
 
 
 async def _lookup_company_details(db: Session, query: str) -> dict:
