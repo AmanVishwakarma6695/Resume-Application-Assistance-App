@@ -1,0 +1,1147 @@
+/* Landing page styles matching JobNavigator Paper design tokens (.jn-v2).
+   All colors, fonts, borders, and shadows reference existing .jn-v2 CSS variables.
+   Selectors inside .jn-landing use (0,2,0)+ specificity so .jn-v2 a rules never
+   override button/nav/footer ink colors. */
+
+.jn-landing {
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  overflow-x: hidden;
+  scroll-behavior: smooth;
+  -webkit-font-smoothing: antialiased;
+}
+
+.jn-land-container {
+  width: 100%;
+  max-width: 1140px;
+  margin: 0 auto;
+  padding: 0 32px;
+}
+
+/* ── Navbar ─────────────────────────────────────────────────────────────── */
+.jn-landing .jn-land-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.jn-landing .jn-land-nav-inner {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  height: 70px;
+  gap: 24px;
+}
+
+.jn-landing a.jn-land-brand,
+.jn-landing a.jn-land-brand:hover {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  color: var(--text);
+  text-decoration: none;
+  justify-self: start;
+}
+
+.jn-landing .jn-land-navlinks {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 34px;
+  font-size: 14px;
+}
+
+.jn-landing .jn-land-navlink-wrap {
+  position: relative;
+}
+
+.jn-landing .jn-land-navlink,
+.jn-landing a.jn-land-navlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-2);
+  text-decoration: none;
+  font-weight: 450;
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  cursor: pointer;
+  font: inherit;
+  transition: color 0.15s ease;
+}
+
+.jn-landing .jn-land-navlink:hover,
+.jn-landing a.jn-land-navlink:hover {
+  color: var(--text);
+}
+
+.jn-landing .jn-land-dropdown {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: -14px;
+  min-width: 256px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  box-shadow: var(--shadow-menu);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.jn-landing a.jn-land-dropitem {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 9px 12px;
+  border-radius: 7px;
+  text-decoration: none;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 550;
+  transition: background 0.12s ease;
+}
+
+.jn-landing a.jn-land-dropitem span {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.jn-landing a.jn-land-dropitem:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.jn-landing .jn-land-navactions {
+  display: flex;
+  align-items: center;
+  justify-self: end;
+  gap: 10px;
+}
+
+.jn-landing a.jn-land-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text);
+  padding: 9px 15px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.jn-landing a.jn-land-btn-ghost:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.jn-landing .jn-land-btn-primary,
+.jn-landing a.jn-land-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 1px solid var(--accent);
+  padding: 9px 18px;
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 550;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(27, 26, 22, 0.1);
+  transition: filter 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
+}
+
+.jn-landing .jn-land-btn-primary:hover,
+.jn-landing a.jn-land-btn-primary:hover {
+  color: var(--accent-ink);
+  filter: brightness(0.94);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(63, 107, 82, 0.24);
+}
+
+.jn-landing .jn-land-btn-pill,
+.jn-landing a.jn-land-btn-pill {
+  border-radius: 999px;
+  padding: 13px 26px;
+  font-size: 14.5px;
+}
+
+.jn-landing .jn-land-btn-outline,
+.jn-landing a.jn-land-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+  padding: 13px 25px;
+  border-radius: 999px;
+  font-size: 14.5px;
+  font-weight: 500;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(27, 26, 22, 0.05);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.14s ease;
+}
+
+.jn-landing .jn-land-btn-outline:hover,
+.jn-landing a.jn-land-btn-outline:hover {
+  color: var(--text);
+  background: var(--surface-2);
+  border-color: var(--edge);
+  transform: translateY(-1px);
+}
+
+/* ── Hero ───────────────────────────────────────────────────────────────── */
+.jn-landing .jn-land-hero {
+  padding: 72px 0 0;
+  text-align: center;
+  background:
+    radial-gradient(ellipse 68% 42% at 50% 6%, color-mix(in srgb, var(--accent-soft) 52%, transparent), transparent 72%),
+    linear-gradient(180deg, var(--bg) 0%, var(--bg) 73%, var(--surface-2) 73.1%, var(--surface-2) 100%);
+}
+
+.jn-landing .jn-land-h1 {
+  font-family: var(--font-display);
+  font-size: clamp(36px, 4.4vw, 54px);
+  font-weight: 450;
+  line-height: 1.1;
+  letter-spacing: -0.028em;
+  max-width: 790px;
+  margin: 0 auto 20px;
+  color: var(--text);
+}
+
+.jn-landing .jn-land-sub {
+  font-size: 16.5px;
+  line-height: 1.62;
+  color: var(--text-2);
+  max-width: 575px;
+  margin: 0 auto 30px;
+}
+
+.jn-landing .jn-land-hero-ctas {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 50px;
+}
+
+/* Hero App Frame */
+.jn-landing .jn-land-hero-frame {
+  max-width: 940px;
+  margin: 0 auto;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+  border-bottom: 0;
+  box-shadow: 0 24px 60px rgba(27, 26, 22, 0.1), 0 4px 14px rgba(27, 26, 22, 0.04);
+  overflow: hidden;
+  text-align: left;
+}
+
+.jn-landing .jn-land-frame-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.jn-landing .jn-land-dots {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.jn-landing .jn-land-dots span {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--line-strong);
+}
+
+.jn-landing .jn-land-app-shell {
+  display: grid;
+  grid-template-columns: 168px 1fr;
+  min-height: 368px;
+  background: var(--bg);
+}
+
+.jn-landing .jn-land-mini-rail {
+  background: var(--rail);
+  color: var(--rail-text);
+  padding: 15px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.jn-landing .jn-land-mini-brand {
+  font-family: var(--font-display);
+  font-size: 14.5px;
+  color: var(--rail-ink);
+  padding: 2px 6px 8px;
+  border-bottom: 1px solid var(--rail-line);
+}
+
+.jn-landing .jn-land-mini-group {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jn-landing .jn-land-mini-glabel {
+  font-size: 9px;
+  letter-spacing: 0.15em;
+  text-transform: uppercase;
+  color: var(--rail-dim);
+  padding: 0 6px 2px;
+}
+
+.jn-landing .jn-land-mini-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 5px;
+  font-size: 11.5px;
+  color: var(--rail-text);
+}
+
+.jn-landing .jn-land-mini-item.is-active {
+  background: var(--rail-active);
+  color: var(--rail-ink);
+  border-left: 2px solid var(--rail-accent);
+}
+
+.jn-landing .jn-land-mini-count {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--rail-dim);
+}
+
+.jn-landing .jn-land-mini-main {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+}
+
+.jn-landing .jn-land-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--surface);
+}
+
+.jn-landing .jn-land-mini-title {
+  font-family: var(--font-display);
+  font-size: 16.5px;
+  font-weight: 500;
+}
+
+.jn-landing .jn-land-mini-pill {
+  font-size: 11px;
+  font-weight: 550;
+  color: var(--accent-ink);
+  background: var(--accent);
+  padding: 4px 11px;
+  border-radius: 999px;
+}
+
+.jn-landing .jn-land-mini-split {
+  display: grid;
+  grid-template-columns: 1.05fr 1fr;
+  flex: 1;
+}
+
+.jn-landing .jn-land-mini-list {
+  border-right: 1px solid var(--line-soft);
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.jn-landing .jn-land-mini-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 9px 10px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  width: 100%;
+  font: inherit;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.jn-landing .jn-land-mini-row:hover {
+  background: var(--surface);
+}
+
+.jn-landing .jn-land-mini-row.is-selected {
+  background: var(--surface);
+  border-color: var(--line);
+  box-shadow: 0 2px 6px rgba(27, 26, 22, 0.04);
+}
+
+.jn-landing .jn-land-mini-score {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.jn-landing .jn-land-mini-rowtitle {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.jn-landing .jn-land-mini-rowmeta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.jn-landing .jn-land-mini-detail {
+  padding: 18px 20px;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.jn-landing .jn-land-mini-detail-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+
+.jn-landing .jn-land-mini-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.jn-landing .jn-land-mini-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.jn-landing a.jn-land-mini-cta,
+.jn-landing a.jn-land-mini-cta-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 550;
+  text-decoration: none;
+  transition: filter 0.14s ease, background 0.14s ease;
+}
+
+.jn-landing a.jn-land-mini-cta,
+.jn-landing a.jn-land-mini-cta:hover {
+  background: var(--accent);
+  color: var(--accent-ink);
+  filter: brightness(0.95);
+}
+
+.jn-landing a.jn-land-mini-cta-sec,
+.jn-landing a.jn-land-mini-cta-sec:hover {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--line-strong);
+}
+
+/* ── How It Works Strip ─────────────────────────────────────────────────── */
+.jn-landing .jn-land-how {
+  background: var(--surface-2);
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 68px 0 76px;
+}
+
+.jn-landing .jn-land-how-heading {
+  font-family: var(--font-display);
+  font-size: 30px;
+  font-weight: 450;
+  text-align: center;
+  margin: 0 0 42px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+}
+
+.jn-landing .jn-land-how-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 44px;
+}
+
+.jn-landing .jn-land-how-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 6px rgba(27, 26, 22, 0.04);
+}
+
+.jn-landing .jn-land-how-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  margin: 0 0 10px;
+  color: var(--text);
+}
+
+.jn-landing .jn-land-how-desc {
+  font-size: 14.25px;
+  line-height: 1.62;
+  color: var(--text-2);
+  margin: 0;
+}
+
+/* ── Alternating Feature Split Sections ─────────────────────────────────── */
+.jn-landing .jn-land-section {
+  padding: 92px 0;
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.jn-landing .jn-land-section.is-tinted {
+  background: var(--surface-2);
+}
+
+.jn-landing .jn-land-split {
+  display: grid;
+  grid-template-columns: 1fr 1.14fr;
+  gap: 64px;
+  align-items: center;
+}
+
+.jn-landing .jn-land-split.is-flipped {
+  grid-template-columns: 1.2fr 1fr;
+}
+
+.jn-landing .jn-land-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+
+.jn-landing .jn-land-h2 {
+  font-family: var(--font-display);
+  font-size: clamp(28px, 3.2vw, 39px);
+  font-weight: 450;
+  line-height: 1.14;
+  letter-spacing: -0.02em;
+  margin: 0 0 16px;
+  color: var(--text);
+}
+
+.jn-landing .jn-land-copy {
+  font-size: 15.25px;
+  line-height: 1.65;
+  color: var(--text-2);
+  margin: 0 0 22px;
+}
+
+.jn-landing a.jn-land-textlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--accent);
+  font-size: 14.5px;
+  font-weight: 550;
+  text-decoration: none;
+}
+
+.jn-landing a.jn-land-textlink:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+/* Feature 1: Compatibility Card + Overlapping Skill Card */
+.jn-landing .jn-land-score-stage {
+  position: relative;
+  padding-left: 56px;
+}
+
+.jn-landing .jn-land-score-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 30px 34px;
+  box-shadow: 0 16px 40px rgba(27, 26, 22, 0.06);
+}
+
+.jn-landing .jn-land-ring-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.jn-landing .jn-land-ring-caption {
+  margin-top: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.jn-landing .jn-land-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
+}
+
+.jn-landing .jn-land-bar-row {
+  display: grid;
+  grid-template-columns: 146px 1fr 40px;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.jn-landing .jn-land-bar-track {
+  height: 7px;
+  border-radius: 999px;
+  background: var(--line-soft);
+  overflow: hidden;
+}
+
+.jn-landing .jn-land-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.jn-landing .jn-land-bar-val {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: right;
+  color: var(--text);
+}
+
+.jn-landing .jn-land-float-skills {
+  position: absolute;
+  left: 0;
+  bottom: 38px;
+  width: 224px;
+  background: var(--accent-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 14px 30px rgba(27, 26, 22, 0.09);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.jn-landing .jn-land-skill-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 6px 9px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.jn-landing .jn-land-skill-btn.is-active {
+  background: var(--surface);
+  border-color: var(--line);
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* Feature 2: Tailoring Editor Window */
+.jn-landing .jn-land-editor-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+  box-shadow: 0 16px 40px rgba(27, 26, 22, 0.06);
+}
+
+.jn-landing .jn-land-editor-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 15px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line-soft);
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--text-2);
+}
+
+.jn-landing .jn-land-editor-body {
+  display: grid;
+  grid-template-columns: 122px 1fr;
+  min-height: 266px;
+}
+
+.jn-landing .jn-land-editor-outline {
+  border-right: 1px solid var(--line-soft);
+  padding: 12px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  background: var(--recessed);
+}
+
+.jn-landing .jn-land-outline-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.jn-landing .jn-land-outline-btn.is-active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.jn-landing .jn-land-editor-diff {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+}
+
+.jn-landing .jn-land-diff-old {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  text-decoration: line-through;
+  background: var(--surface-2);
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+.jn-landing .jn-land-diff-new {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+  background: var(--change-soft);
+  border-left: 3px solid var(--accent);
+  padding: 10px 12px;
+  border-radius: 0 6px 6px 0;
+}
+
+.jn-landing .jn-land-diff-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-soft);
+}
+
+.jn-landing .jn-land-diff-btn,
+.jn-landing a.jn-land-diff-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 550;
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  color: var(--text);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.14s ease, filter 0.14s ease;
+}
+
+.jn-landing .jn-land-diff-btn:hover,
+.jn-landing a.jn-land-diff-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.jn-landing .jn-land-diff-btn.is-accent,
+.jn-landing a.jn-land-diff-btn.is-accent {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+
+.jn-landing .jn-land-diff-btn.is-accent:hover,
+.jn-landing a.jn-land-diff-btn.is-accent:hover {
+  color: var(--accent-ink);
+  filter: brightness(0.94);
+}
+
+/* ── Full-width Kanban Board Section ────────────────────────────────────── */
+.jn-landing .jn-land-kanban-sec {
+  padding: 60px 0 68px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+
+.jn-landing .jn-land-board-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 14px 34px rgba(27, 26, 22, 0.05);
+  overflow: hidden;
+}
+
+.jn-landing .jn-land-board-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 18px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--bg);
+  flex-wrap: wrap;
+}
+
+.jn-landing .jn-land-seg {
+  display: inline-flex;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 2px;
+  font-size: 11.5px;
+}
+
+.jn-landing .jn-land-seg span {
+  padding: 3px 10px;
+  border-radius: 5px;
+  color: var(--muted);
+}
+
+.jn-landing .jn-land-seg span.is-active {
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(27, 26, 22, 0.08);
+}
+
+.jn-landing .jn-land-board-cols {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  padding: 16px 18px 20px;
+  background: var(--recessed);
+}
+
+.jn-landing .jn-land-col {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.jn-landing .jn-land-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  padding-bottom: 4px;
+}
+
+.jn-landing .jn-land-col-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.jn-landing .jn-land-kcard {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  transition: border-color 0.14s ease, transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.jn-landing .jn-land-kcard:hover {
+  border-color: var(--edge);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 10px rgba(27, 26, 22, 0.05);
+}
+
+.jn-landing .jn-land-kcard-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.3;
+}
+
+.jn-landing .jn-land-kcard-co {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.jn-landing .jn-land-kcard-badge {
+  align-self: flex-start;
+  margin-top: 4px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  border: 1px solid var(--line-soft);
+}
+
+/* ── Full-width Analytics Dashboard Section ─────────────────────────────── */
+.jn-landing .jn-land-analytics-sec {
+  padding: 68px 0 84px;
+  background: var(--bg);
+}
+
+.jn-landing .jn-land-analytics-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 22px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.jn-landing .jn-land-analytics-titlewrap {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+}
+
+.jn-landing .jn-land-analytics-title {
+  font-family: var(--font-display);
+  font-size: 29px;
+  font-weight: 450;
+  margin: 0;
+}
+
+.jn-landing .jn-land-analytics-sub {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.jn-landing .jn-land-charts-grid {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr 1fr;
+  gap: 18px;
+}
+
+.jn-landing .jn-land-chart-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: 0 2px 8px rgba(27, 26, 22, 0.03);
+}
+
+.jn-landing .jn-land-chart-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.jn-landing .jn-land-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+/* ── Dark Bottom CTA Banner ─────────────────────────────────────────────── */
+.jn-landing .jn-land-cta-band {
+  background: var(--rail);
+  color: var(--rail-ink);
+  padding: 88px 0;
+  text-align: center;
+}
+
+.jn-landing .jn-land-cta-title {
+  font-family: var(--font-display);
+  font-size: clamp(32px, 4vw, 46px);
+  font-weight: 450;
+  letter-spacing: -0.02em;
+  margin: 0 0 14px;
+  color: var(--rail-ink);
+}
+
+.jn-landing .jn-land-cta-sub {
+  font-size: 15.5px;
+  line-height: 1.6;
+  color: var(--rail-text);
+  max-width: 520px;
+  margin: 0 auto 30px;
+}
+
+/* ── Footer ─────────────────────────────────────────────────────────────── */
+.jn-landing .jn-land-footer {
+  background: var(--bg);
+  border-top: 1px solid var(--line);
+  padding: 36px 0;
+}
+
+.jn-landing .jn-land-footer-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.jn-landing .jn-land-footer-links {
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  font-size: 13.5px;
+}
+
+.jn-landing .jn-land-footer-links a {
+  color: var(--text-2);
+  text-decoration: none;
+}
+
+.jn-landing .jn-land-footer-links a:hover {
+  color: var(--text);
+}
+
+/* ── Responsive Breakpoints ─────────────────────────────────────────────── */
+@media (max-width: 980px) {
+  .jn-landing .jn-land-split,
+  .jn-landing .jn-land-split.is-flipped {
+    grid-template-columns: 1fr;
+    gap: 36px;
+  }
+
+  .jn-landing .jn-land-board-cols {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .jn-landing .jn-land-charts-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .jn-landing .jn-land-how-grid {
+    grid-template-columns: 1fr;
+    gap: 28px;
+  }
+}
+
+@media (max-width: 720px) {
+  .jn-landing .jn-land-nav-inner {
+    grid-template-columns: auto auto;
+  }
+
+  .jn-landing .jn-land-navlinks {
+    display: none;
+  }
+
+  .jn-landing .jn-land-app-shell {
+    grid-template-columns: 1fr;
+  }
+
+  .jn-landing .jn-land-mini-rail {
+    display: none;
+  }
+
+  .jn-landing .jn-land-mini-split {
+    grid-template-columns: 1fr;
+  }
+
+  .jn-landing .jn-land-score-stage {
+    padding-left: 0;
+  }
+
+  .jn-landing .jn-land-float-skills {
+    position: static;
+    width: 100%;
+    margin-top: 14px;
+  }
+
+  .jn-landing .jn-land-board-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
