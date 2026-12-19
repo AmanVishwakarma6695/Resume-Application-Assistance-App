@@ -80,6 +80,96 @@ class BulkActivate(BaseModel):
     tiers: Optional[List[str]] = None
 
 
+class CompanyLookup(BaseModel):
+    name: str
+
+
+async def _verify_candidate_url(url: str) -> tuple[str, bool, str]:
+    """Return (url, ok, detected_ats) after a fast SSRF-safe GET check."""
+    from backend.scraper._shared.url_safety import safe_get, UnsafeURLError
+    if not isinstance(url, str) or not url.strip().startswith(("http://", "https://")):
+        return (url, False, "Generic (Playwright)")
+    clean = url.strip()
+    ats = detect_scrape_type(clean)
+    try:
+        resp = await safe_get(
+            clean,
+            timeout=6,
+            headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"},
+        )
+        return (clean, 200 <= resp.status_code < 400, ats)
+    except (UnsafeURLError, Exception):
+        return (clean, False, ats)
+
+
+@router.post("/lookup")
+async def lookup_company(body: CompanyLookup, db: Session = Depends(get_db)):
+    """Use the configured LLM to suggest company details + candidate career URLs, then live-verify them."""
+    import asyncio
+    import json as _json
+    from backend.analyzer.llm_client import call_llm, NonRetryableLLMError
+    from backend.analyzer.model_json import parse_model_json
+    from backend.accounts.owned import get_persona as _get_persona
+
+    query = (body.name or "").strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Company name is required")
+
+    persona = _get_persona(db)
+    prefs = persona.preferences or {}
+    default_resumes = _default_resume_ids(db)
+    role_hint = prefs.get("preferred_roles") or prefs.get("experience_level") or ""
+
+    system = (
+        "You help configure a job-board scraper. Given a company name, return ONLY a valid JSON object "
+        "with keys: name (string), aliases (array of up to 3 short alternate names/abbreviations), "
+        "tier (integer 1=top dream target, 2=strong target, 3=secondary), and candidate_urls "
+        "(array of 2 to 5 likely career page or ATS URLs such as https://boards.greenhouse.io/<slug>, "
+        "https://jobs.lever.co/<slug>, https://jobs.ashbyhq.com/<slug>, "
+        "https://jobs.smartrecruiters.com/<Company>, or the official /careers page). No markdown."
+    )
+    prompt = f"Company name: {query}"
+    if role_hint:
+        prompt += f"\nCandidate target roles: {role_hint}"
+
+    try:
+        resp = await call_llm(prompt, system, max_tokens=500)
+        data = parse_model_json(resp["text"])
+    except NonRetryableLLMError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except Exception as e:
+        logger.warning(f"Company lookup LLM failed for {query!r}: {e}")
+        raise HTTPException(status_code=502, detail=f"LLM lookup failed: {e}")
+
+    raw_urls = [u for u in (data.get("candidate_urls") or []) if isinstance(u, str) and u.strip()][:5]
+    checks = await asyncio.gather(*(_verify_candidate_url(u) for u in raw_urls)) if raw_urls else []
+
+    # Prefer a verified known-ATS board, then any verified URL, then the first LLM suggestion.
+    chosen_url, verified, detected = ("", False, "Generic (Playwright)")
+    known_ok = [c for c in checks if c[1] and not c[2].startswith("Generic")]
+    any_ok = [c for c in checks if c[1]]
+    if known_ok:
+        chosen_url, verified, detected = known_ok[0]
+    elif any_ok:
+        chosen_url, verified, detected = any_ok[0]
+    elif checks:
+        chosen_url, verified, detected = checks[0]
+
+    tier_val = data.get("tier")
+    tier = tier_val if tier_val in (1, 2, 3) else 2
+    aliases = [str(a).strip() for a in (data.get("aliases") or []) if str(a).strip() and str(a).strip().lower() != query.lower()][:3]
+
+    return {
+        "name": str(data.get("name") or query).strip() or query,
+        "aliases": aliases,
+        "tier": tier,
+        "scrape_url": chosen_url,
+        "detected_ats": detected,
+        "verified": verified,
+        "selected_resume_ids": default_resumes,
+    }
+
+
 @router.get("")
 def list_companies(
     active: Optional[bool] = None,

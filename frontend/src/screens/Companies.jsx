@@ -782,6 +782,8 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
   const [interval, setIntervalV] = useState('')
   const [selected, setSelected] = useState([])
   const [saving, setSaving] = useState(false)
+  const [lookingUp, setLookingUp] = useState(false)
+  const [lookupNote, setLookupNote] = useState(null)
   const ats = detectAts(url)
   const known = ats !== 'Generic'
   const atsNote = !url ? 'The ATS is detected once you paste a URL.'
@@ -792,6 +794,29 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
     ? `When you score roles from this company, ${selNames.join(', ')} will be used.`
     : 'Roles arrive unscored — you can score them by hand from the feed.'
   const toggle = (id) => setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id])
+
+  const lookupWithAi = async () => {
+    if (lookingUp || !name.trim()) return
+    setLookingUp(true)
+    setLookupNote(null)
+    try {
+      const { data } = await api.post('/companies/lookup', { name: name.trim() })
+      if (data.name) setName(data.name)
+      if (Array.isArray(data.aliases)) setAliases(data.aliases.join(', '))
+      if (data.scrape_url) setUrl(data.scrape_url)
+      if ([1, 2, 3].includes(data.tier)) setTier(data.tier)
+      if (selected.length === 0 && Array.isArray(data.selected_resume_ids) && data.selected_resume_ids.length) {
+        setSelected(data.selected_resume_ids)
+      }
+      setLookupNote(data.scrape_url
+        ? (data.verified ? `Verified live ${atsShort(data.detected_ats)} URL` : 'Suggested URL could not be live-verified — review before saving')
+        : 'Could not find a career URL — paste one below')
+    } catch (e) {
+      pushToast({ kind: 'error', msg: 'AI lookup failed' + errSuffix(e) })
+    } finally {
+      setLookingUp(false)
+    }
+  }
 
   const save = async () => {
     if (saving) return
@@ -831,7 +856,14 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <Label>Company name</Label>
-              <Input value={name} onChange={setName} placeholder="Acme" ariaLabel="Company name" />
+              <div style={{ display: 'flex', gap: 6 }}>
+                <Input value={name} onChange={setName} placeholder="Acme" ariaLabel="Company name" style={{ flex: 1, minWidth: 0 }} />
+                <Button variant="ai" size="sm" busy={lookingUp} disabled={!name.trim() || lookingUp} onClick={lookupWithAi}
+                  title="Use AI to auto-fill career URL, aliases, and tier">
+                  {lookingUp ? 'Finding…' : 'Auto-fill'}
+                </Button>
+              </div>
+              {lookupNote && <Helper>{lookupNote}</Helper>}
             </div>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <Label>Aliases</Label>
