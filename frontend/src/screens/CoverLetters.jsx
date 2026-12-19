@@ -162,17 +162,29 @@ export default function CoverLetters() {
     // why. Same for the job picker and voice list below.
     () => api.get('/resumes', { params: { is_base: true } }).then(({ data }) => setResumes(mergeKeep(data || []))).catch((e) => { console.error(e); pushToast({ kind: 'error', msg: 'Could not load your resumes — there is nothing to generate from.' }) }),
     () => api.get('/persona').then(({ data }) => setPersonaAvailable(Object.keys(data?.resume_content || {}).length > 0)).catch((e) => { console.error(e); pushToast({ kind: 'error', msg: 'Could not load your Persona — it will not be offered as a source.' }) }),
-    // saved AND applied — v1 fetched only saved, so a ?job= from an applied job
-    // landed on an id with no matching option and the field rendered blank
-    // brief=1: the picker needs title/company/status only; 200 full rows ran to several MB
-    () => api.get('/jobs', { params: { status: 'saved,applied', limit: 200, brief: 1 } })   // 200 is the endpoint's cap
-      .then(async ({ data }) => {
-        const list = data.jobs || []
-        if (list.length > 0) { setJobs(mergeKeep(list)); return }
-        // Fallback to recent feed jobs when nothing is saved/applied yet so the picker is immediately usable.
-        const { data: feed } = await api.get('/jobs', { params: { status: 'new', limit: 50, brief: 1 } })
-        setJobs(mergeKeep(feed.jobs || []))
-      }).catch((e) => { console.error(e); pushToast({ kind: 'error', msg: 'Could not load your saved jobs — the job picker is empty.' }) }),
+    // Load saved/applied jobs first, plus open resume-matched jobs so the picker is
+    // immediately useful even before the user bookmarks or applies to roles.
+    () => Promise.allSettled([
+      api.get('/jobs', { params: { status: 'saved,applied', limit: 200, brief: 1 } }),
+      api.get('/jobs', { params: { status: 'new', resume_match: true, limit: 100, brief: 1 } }),
+    ]).then(async ([savedRes, openRes]) => {
+      if (savedRes.status === 'rejected' && openRes.status === 'rejected') {
+        console.error(savedRes.reason)
+        pushToast({ kind: 'error', msg: 'Could not load jobs — the job picker is empty.' })
+        return
+      }
+      const savedJobs = savedRes.status === 'fulfilled' ? (savedRes.value?.data?.jobs || []) : []
+      let openJobs = openRes.status === 'fulfilled' ? (openRes.value?.data?.jobs || []) : []
+      if (!savedJobs.length && !openJobs.length) {
+        try {
+          const { data } = await api.get('/jobs', { params: { status: 'new', limit: 50, brief: 1 } })
+          openJobs = data?.jobs || []
+        } catch { /* ignore */ }
+      }
+      const seen = new Set(savedJobs.map((j) => j.id))
+      const combined = [...savedJobs, ...openJobs.filter((j) => !seen.has(j.id))]
+      setJobs(mergeKeep(combined))
+    }),
     () => api.get('/settings').then(({ data }) => {
       let p = data.cover_letter_voice_presets
       if (typeof p === 'string') { try { p = JSON.parse(p) } catch { p = [] } }
@@ -244,9 +256,14 @@ export default function CoverLetters() {
     ...resumes.map((r) => ({ id: r.id, label: r.name })),
   ], [resumes, personaAvailable])
 
-  const jobOpts = useMemo(() => jobs.map((j) => ({
-    id: j.id, label: j.company ? `${j.company} — ${j.title}` : (j.title || 'Untitled role'),
-  })), [jobs])
+  const jobOpts = useMemo(() => jobs.map((j) => {
+    const statusLabel = j.status === 'applied' ? 'Applied' : j.status === 'saved' ? 'Saved' : 'Open match'
+    return {
+      id: j.id,
+      label: j.company ? `${j.company} — ${j.title}` : (j.title || 'Untitled role'),
+      sub: [statusLabel, j.location].filter(Boolean).join(' · '),
+    }
+  }), [jobs])
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -362,7 +379,7 @@ export default function CoverLetters() {
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
             <Label>Target job</Label>
-            <Picker value={genJob} options={jobOpts} placeholder="Select a saved or applied job…" onPick={setGenJob} />
+            <Picker value={genJob} options={jobOpts} placeholder="Select a target job…" onPick={setGenJob} />
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
