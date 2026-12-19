@@ -23,6 +23,18 @@ Follow steps here manually or ask AI to: [Upgrading from 2.x](CHANGELOG.md#upgra
   <sub>Five themes, each in light and dark: Paper (above), Green Paper, Stone, V1 Style, Windows 98.</sub>
 </p>
 
+## Architecture
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/architecture-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/architecture-light.png">
+    <img alt="System Architecture Diagram" src="docs/architecture-light.png" width="100%">
+  </picture>
+</p>
+
+<sub>Generated with Archify — open [docs/architecture.html](docs/architecture.html) locally for the interactive viewer (pan/zoom, focus views, light/dark toggle, and SVG/PNG export).</sub>
+
 ## How It Works
 
 ```
@@ -132,16 +144,35 @@ Follow steps here manually or ask AI to: [Upgrading from 2.x](CHANGELOG.md#upgra
 
 ## Quick Start
 
+### Option A: Docker Compose (Recommended)
+
 **1. Run it**
 
 ```bash
-git clone https://github.com/vesaias/JobNavigator.git
-cd JobNavigator
+git clone https://github.com/AmanVishwakarma6695/Resume-Application-Assistance-App.git
+cd Resume-Application-Assistance-App
 cp .env.example .env
 docker compose pull && docker compose up -d      # prebuilt images from GHCR
 ```
 
 Open `http://localhost`. To build from source instead, use `docker compose up --build -d`; every release is also published for `linux/amd64` and `linux/arm64` as `ghcr.io/vesaias/jobnavigator-backend` and `-frontend`, pinnable with `JN_IMAGE_TAG=3.1` in `.env`. On first run sign in with a blank key, then set one in Settings › System › Advanced.
+
+### Option B: Local Development (Without Docker)
+
+1. **PostgreSQL:** Ensure PostgreSQL is running (e.g., `postgresql://jobnavigator:password@127.0.0.1:5432/jobnavigator`).
+2. **Backend (FastAPI + Uvicorn):**
+   ```bash
+   DATABASE_URL="postgresql://jobnavigator:password@127.0.0.1:5432/jobnavigator" \
+   ALLOWED_ORIGINS="http://localhost:4598,http://127.0.0.1:4598" \
+   python -m uvicorn backend.main:app --host 127.0.0.1 --port 987
+   ```
+3. **Frontend (React + Vite):**
+   ```bash
+   cd frontend
+   npm install
+   VITE_API_TARGET="http://127.0.0.1:987" npm run dev -- --port 4598 --host 127.0.0.1
+   ```
+   Open `http://localhost:4598` (`VITE_API_TARGET` defaults to `http://127.0.0.1:8000` when unset).
 
 **2. Connect a model**
 
