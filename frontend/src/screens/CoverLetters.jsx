@@ -166,7 +166,13 @@ export default function CoverLetters() {
     // landed on an id with no matching option and the field rendered blank
     // brief=1: the picker needs title/company/status only; 200 full rows ran to several MB
     () => api.get('/jobs', { params: { status: 'saved,applied', limit: 200, brief: 1 } })   // 200 is the endpoint's cap
-      .then(({ data }) => setJobs(mergeKeep(data.jobs || []))).catch((e) => { console.error(e); pushToast({ kind: 'error', msg: 'Could not load your saved jobs — the job picker is empty.' }) }),
+      .then(async ({ data }) => {
+        const list = data.jobs || []
+        if (list.length > 0) { setJobs(mergeKeep(list)); return }
+        // Fallback to recent feed jobs when nothing is saved/applied yet so the picker is immediately usable.
+        const { data: feed } = await api.get('/jobs', { params: { status: 'new', limit: 50, brief: 1 } })
+        setJobs(mergeKeep(feed.jobs || []))
+      }).catch((e) => { console.error(e); pushToast({ kind: 'error', msg: 'Could not load your saved jobs — the job picker is empty.' }) }),
     () => api.get('/settings').then(({ data }) => {
       let p = data.cover_letter_voice_presets
       if (typeof p === 'string') { try { p = JSON.parse(p) } catch { p = [] } }
