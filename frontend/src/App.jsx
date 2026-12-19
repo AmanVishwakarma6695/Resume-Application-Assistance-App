@@ -16,6 +16,7 @@ import Persona from './screens/Persona'
 import Stats from './screens/Stats'
 import Profile from './screens/Profile'
 import Settings from './screens/Settings'
+import Landing from './screens/Landing'
 import axios from 'axios'
 import { TitleSync } from './useTitle'
 import { alreadyWelcomed, newUiPending, markWelcomed, markNewUiSeen } from './onboarding'
@@ -42,6 +43,59 @@ function DropPrefix({ prefix }) {
   const { pathname, search, hash } = useLocation()
   const rest = pathname.replace(new RegExp(`^/${prefix}(?=/|$)`), '')
   return <Navigate to={(rest || '/') + search + hash} replace />
+}
+
+function AppRoutes({ showLogin, handleLoginSuccess, showWelcome, onCloseWelcome, showNewUi, onCloseNewUi }) {
+  const { pathname } = useLocation()
+  const isLanding = pathname === '/'
+
+  return (
+    <>
+      <Routes>
+        <Route path="/" element={<Landing />} />
+        {/* the app */}
+        <Route element={<Shell />}>
+          <Route path="/feed" element={<JobFeed />} />
+          <Route path="/resumes" element={<Resumes />} />
+          <Route path="/resumes/:id" element={<ResumeEditor />} />
+          <Route path="/companies" element={<Companies />} />
+          <Route path="/searches" element={<Searches />} />
+          <Route path="/applications" element={<Applications />} />
+          <Route path="/cover-letters" element={<CoverLetters />} />
+          <Route path="/cover-letters/:id" element={<CoverLetterEditor />} />
+          <Route path="/persona" element={<Persona />} />
+          <Route path="/profile" element={<Profile />} />
+          <Route path="/stats" element={<Stats />} />
+          <Route path="/settings" element={<Settings />} />
+        </Route>
+        {/* labRoute returns null when design-base/ is absent; React skips a null child. */}
+        {labRoute('ToastLab', '/toasts')}
+        {labRoute('UiGallery', '/ui')}
+
+        {/* /v2 was the staging prefix while the redesign was built beside v1;
+            every screen it named now lives one level up, so old links (and
+            bookmarks, and the harness) land on their twin, query and hash intact. */}
+        <Route path="/v2" element={<DropPrefix prefix="v2" />} />
+        <Route path="/v2/*" element={<DropPrefix prefix="v2" />} />
+        {/* /classic was the v1 dashboard, removed in 3.0; old bookmarks keep working. */}
+        <Route path="/classic" element={<DropPrefix prefix="classic" />} />
+        <Route path="/classic/*" element={<DropPrefix prefix="classic" />} />
+        {/* Every v1 root path (/applications, /resumes, …) is now the v2 screen of
+            the same name — same feature, new UI — and v1 had no path without a
+            twin, so nothing else needs a redirect. Anything left over is a typo
+            or a dead bookmark: send it to the feed, not a blank shell. */}
+        <Route path="*" element={<Navigate to="/feed" replace />} />
+      </Routes>
+
+      {!__DEMO__ && showLogin && !isLanding && <LoginModal onSuccess={handleLoginSuccess} />}
+      {showWelcome && !showLogin && !isLanding && (
+        <WelcomeModal onClose={onCloseWelcome} />
+      )}
+      {showNewUi && !showWelcome && !showLogin && !isLanding && (
+        <NewUiModal onClose={onCloseNewUi} />
+      )}
+    </>
+  )
 }
 
 function App() {
@@ -88,57 +142,22 @@ function App() {
   return (
     <BrowserRouter basename={ROUTER_BASENAME}>
       <TitleSync />
-      <Routes>
-        {/* the app */}
-        <Route path="/" element={<Shell />}>
-          <Route index element={<Navigate to="feed" replace />} />
-          <Route path="feed" element={<JobFeed />} />
-          <Route path="resumes" element={<Resumes />} />
-          <Route path="resumes/:id" element={<ResumeEditor />} />
-          <Route path="companies" element={<Companies />} />
-          <Route path="searches" element={<Searches />} />
-          <Route path="applications" element={<Applications />} />
-          <Route path="cover-letters" element={<CoverLetters />} />
-          <Route path="cover-letters/:id" element={<CoverLetterEditor />} />
-          <Route path="persona" element={<Persona />} />
-          <Route path="profile" element={<Profile />} />
-          <Route path="stats" element={<Stats />} />
-          <Route path="settings" element={<Settings />} />
-        </Route>
-        {/* labRoute returns null when design-base/ is absent; React skips a null child. */}
-        {labRoute('ToastLab', '/toasts')}
-        {labRoute('UiGallery', '/ui')}
-
-        {/* /v2 was the staging prefix while the redesign was built beside v1;
-            every screen it named now lives one level up, so old links (and
-            bookmarks, and the harness) land on their twin, query and hash intact. */}
-        <Route path="/v2" element={<DropPrefix prefix="v2" />} />
-        <Route path="/v2/*" element={<DropPrefix prefix="v2" />} />
-        {/* /classic was the v1 dashboard, removed in 3.0; old bookmarks keep working. */}
-        <Route path="/classic" element={<DropPrefix prefix="classic" />} />
-        <Route path="/classic/*" element={<DropPrefix prefix="classic" />} />
-        {/* Every v1 root path (/applications, /resumes, …) is now the v2 screen of
-            the same name — same feature, new UI — and v1 had no path without a
-            twin, so nothing else needs a redirect. Anything left over is a typo
-            or a dead bookmark: send it to the feed, not a blank shell. */}
-        <Route path="*" element={<Navigate to="/feed" replace />} />
-      </Routes>
-
-      {!__DEMO__ && showLogin && <LoginModal onSuccess={handleLoginSuccess} />}
-      {showWelcome && !showLogin && (
-        <WelcomeModal onClose={() => {
+      <AppRoutes
+        showLogin={showLogin}
+        handleLoginSuccess={handleLoginSuccess}
+        showWelcome={showWelcome}
+        onCloseWelcome={() => {
           // durable, so the tour does not come back on the next visit
           markWelcomed(firstRun)
           if (firstRun) setShowNewUi(false)
           setShowWelcome(false)
-        }} />
-      )}
-      {showNewUi && !showWelcome && !showLogin && (
-        <NewUiModal onClose={() => {
+        }}
+        showNewUi={showNewUi}
+        onCloseNewUi={() => {
           markNewUiSeen()
           setShowNewUi(false)
-        }} />
-      )}
+        }}
+      />
     </BrowserRouter>
   )
 }
