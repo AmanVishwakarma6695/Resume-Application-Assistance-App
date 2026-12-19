@@ -143,6 +143,27 @@ async function noteAccountGone(resp) {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // only our own popup and content scripts; another extension must not read the persona or push Q&A answers
   if (!sender || sender.id !== chrome.runtime.id) return;
+  // Dashboard triggers batch auto-apply for top best-fit jobs
+  if (msg.type === 'auto_apply_batch') {
+    const items = Array.isArray(msg.urls)
+      ? msg.urls.filter((x) => x && typeof x.url === 'string' && /^https?:\/\//i.test(x.url)).slice(0, 10)
+      : [];
+    if (items.length === 0) {
+      sendResponse({ ok: false, error: 'No valid application URLs' });
+      return;
+    }
+    const expiresAt = Date.now() + 10 * 60 * 1000;
+    chrome.storage.local.set({ autoApplyTargets: { urls: items.map((x) => x.url), expiresAt } }, () => {
+      chrome.storage.sync.set({ structuredAutofillEnabled: true }, () => {
+        items.forEach((item, idx) => {
+          chrome.tabs.create({ url: item.url, active: idx === 0 });
+        });
+        sendResponse({ ok: true, opened: items.length });
+      });
+    });
+    return true;
+  }
+
   // Content script pushes captured IDs
   if (msg.type === 'linkedin_ids') {
     for (const id of msg.ids) capturedIds.add(id);

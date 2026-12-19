@@ -114,7 +114,7 @@ const everyText = (min) => {
   if (!h) return part(r, 'minute')
   return r ? `${part(h, 'hour')} ${part(r, 'minute')}` : part(h, 'hour')
 }
-const DEFAULTS = { status: ['new'], company: [], source: [], location: [], arrangement: [], link_kind: [], open_state: [], min_score: '', min_salary: '', max_salary: '', resume_match: true }
+const DEFAULTS = { status: ['new'], company: [], source: [], location: [], arrangement: [], link_kind: [], open_state: [], min_score: '', min_salary: '', max_salary: '' }
 
 // small dropdown shell (trigger pill + panel + backdrop). Flips to right-align
 // when the panel would overflow the viewport's right edge.
@@ -342,7 +342,6 @@ export default function V2JobFeed() {
     if (filters.min_score !== '') p.min_score = filters.min_score
     if (filters.min_salary) p.min_salary = Number(filters.min_salary) * 100000
     if (filters.max_salary) p.max_salary = Number(filters.max_salary) * 100000
-    if (filters.resume_match) p.resume_match = true
     if (dSearch) p.title_search = dSearch
     if (searchId) p.search_id = searchId
     return p
@@ -372,7 +371,7 @@ export default function V2JobFeed() {
   const { ready: facetsReady } = useSettled([
     loadFacets,
     () => api.get('/resumes?is_base=true').then(({ data }) => { setResumes(data || []); setResumesLoaded(true) }).catch(() => { /* silent: only names the resumes in the score modal; scoring reports its own failures */ }),
-    () => api.get('/jobs/feed-stats', { params: facetParamsRef.current.resume_match ? { resume_match: true } : {} }).then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; refreshStats re-runs them after every action */ }),
+    () => api.get('/jobs/feed-stats').then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; refreshStats re-runs them after every action */ }),
   ])
   // One trailing timer shared by both callers (a filter change and a triage refresh),
   // so a burst of j/s/x costs one recount rather than one per row.
@@ -390,7 +389,7 @@ export default function V2JobFeed() {
   }, [facetKey, reloadFacets])
   // Triage moves rows between statuses, so the menus are restated alongside the counters.
   // every feed action ends here, so the rail's Jobs count follows saves, skips, applies and ignores too
-  const refreshStats = useCallback(() => { reloadFacets(); window.dispatchEvent(new CustomEvent('jn:counts-changed')); api.get('/jobs/feed-stats', { params: facetParamsRef.current.resume_match ? { resume_match: true } : {} }).then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; re-fetched after every action anyway */ }) }, [reloadFacets])
+  const refreshStats = useCallback(() => { reloadFacets(); window.dispatchEvent(new CustomEvent('jn:counts-changed')); api.get('/jobs/feed-stats').then(({ data }) => setStats(data)).catch(() => { /* silent: the header counters; re-fetched after every action anyway */ }) }, [reloadFacets])
 
   // Warm start: header counters and facet lists paint from cache, then reconcile (rail's .15s fade)
   // once facets and the first page of jobs have both answered.
@@ -605,6 +604,45 @@ export default function V2JobFeed() {
     const created = { appId: res.created_application_id || null, coId: res.created_company_id || null }
     if (created.appId || created.coId) window.dispatchEvent(new CustomEvent('jn:counts-changed'))
     showUndo(j, ps, pv, `Applied to "${j.title}"`, created)
+  }
+  const topApplyJobs = useMemo(() => (
+    [...jobs]
+      .filter((j) => j.status !== 'applied' && j.status !== 'skip' && !!openLink(j))
+      .sort((a, b) => bestScore(b) - bestScore(a))
+      .slice(0, 10)
+  ), [jobs])
+  const runAutoApplyTop10 = useCallback((targets) => {
+    const payload = targets.map((j) => ({ url: openLink(j), title: j.title, company: j.company }))
+    let settled = false
+    const onAck = (ev) => {
+      if (ev.source !== window || ev.origin !== window.location.origin) return
+      if (!ev.data || ev.data.source !== 'jobnavigator-extension' || ev.data.type !== 'auto_apply_batch_ack') return
+      settled = true
+      window.removeEventListener('message', onAck)
+      clearTimeout(timer)
+      if (ev.data.ok) {
+        pushToast({ kind: 'success', msg: `Opened ${ev.data.opened} best-fit job${ev.data.opened === 1 ? '' : 's'} — The Navigator will auto-fill each form` })
+      } else {
+        pushToast({ kind: 'error', msg: ev.data.error || 'Could not start Chrome auto-apply' })
+      }
+    }
+    const timer = setTimeout(() => {
+      if (settled) return
+      window.removeEventListener('message', onAck)
+      pushToast({ kind: 'error', msg: 'Chrome extension not detected — load or reload "The Navigator" in chrome://extensions, then refresh this page (F5)' })
+    }, 1200)
+    window.addEventListener('message', onAck)
+    window.postMessage({ source: 'jobnavigator-dashboard', type: 'auto_apply_batch', urls: payload }, window.location.origin)
+  }, [pushToast])
+  const openAutoApplyTop10 = () => {
+    if (!topApplyJobs.length) return
+    const scored = topApplyJobs.filter((j) => bestScore(j) > 0).length
+    setConfirm({
+      title: `Auto-apply to top ${topApplyJobs.length} best-fit job${topApplyJobs.length === 1 ? '' : 's'}?`,
+      body: `Opens ${topApplyJobs.length} tab${topApplyJobs.length === 1 ? '' : 's'} from your current ${search.trim() ? `"${search.trim()}" ` : ''}list (${scored} scored, ranked by highest fit) and auto-fills each application form using The Navigator Chrome extension.`,
+      label: `Open & fill ${topApplyJobs.length}`,
+      onConfirm: () => { setConfirm(null); runAutoApplyTop10(topApplyJobs) },
+    })
   }
   // "Ignore {company} everywhere" — add to the global company-exclude setting
   // (matches classic ignoreCompany) and drop every job from that company now.
@@ -1106,13 +1144,18 @@ export default function V2JobFeed() {
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
           {head && head.unscored > 0 && cannotScore && <Helper style={headStyle}>{NO_BASES_HINT}</Helper>}
           {head && head.unscored > 0 && <Button variant="ai" disabled={cannotScore} onClick={cannotScore ? undefined : openRescoreBulk} title={cannotScore ? NO_BASES_HINT : 'Pick resumes + depth, then score every unscored job'} style={headStyle}>Score {head.unscored} unscored jobs</Button>}
+          {topApplyJobs.length > 0 && (
+            <Button variant="primary" onClick={openAutoApplyTop10} title="Open the top 10 best-fit jobs from the current list and auto-fill their forms via The Navigator Chrome extension">
+              Auto-apply top {topApplyJobs.length}
+            </Button>
+          )}
         </div>
       </HeaderRow>
 
       {topMatches.length > 0 && <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 7 }}>
-          {topMatches.map((match) => <Card key={match.id} interactive onClick={() => navigate(`/feed?job=${match.id}`)} style={{ textAlign: 'left', padding: '8px 10px' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></Card>)}
+          {topMatches.map((match) => <button key={match.id} type="button" onClick={() => navigate(`/feed?job=${match.id}`)} style={{ textAlign: 'left', padding: '8px 10px', border: '1px solid var(--line-soft)', borderRadius: 'var(--radius-control)', background: 'var(--surface-2)', color: 'var(--text)', cursor: 'pointer' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></button>)}
         </div>
       </Card>}
 
@@ -1241,13 +1284,6 @@ export default function V2JobFeed() {
             {[['open', 'Open'], ['closed', 'Closed']].map(([v, label]) => <Check key={v} on={filters.open_state.includes(v)} label={label} count={openCounts[v] ?? 0} onClick={() => togF('open_state', v)} />)}
           </Drop>
         )}
-        <Pill
-          on={!!filters.resume_match}
-          onClick={() => setF({ resume_match: !filters.resume_match })}
-          title={filters.resume_match ? 'Showing jobs & companies matching your resume and skillset — click to show all' : 'Show only jobs & companies matching your resume and skillset'}
-        >
-          {filters.resume_match ? 'Resume match ✕' : 'Resume match'}
-        </Pill>
         <div style={{ marginLeft: 'auto', flex: '0 0 auto' }}>
           <Drop width={172} open={menu === 'sort'} onToggle={() => setMenu(menu === 'sort' ? null : 'sort')}
             trigger={(t) => /* ui: keep — the Sort control is a text trigger (muted 12.5 + bold value + caret), not a Pill or a Link */ <div onClick={t} className="v2-hover-accent-text" style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, color: 'var(--muted)', cursor: 'pointer' }}>Sort<span style={{ color: 'var(--text-2)', fontWeight: 500 }}>{SORT_OPTS.find((o) => o[0] === sortBy)?.[1]}</span><span style={{ fontSize: 10 }}>▾</span></div>}>
@@ -1418,14 +1454,6 @@ export default function V2JobFeed() {
                             </React.Fragment>
                           ))}
                           <span style={{ flex: '0 0 auto', color: 'var(--muted)' }} title={timeAgo(j.discovered_at)}>{timeAgo(j.discovered_at).replace(/ ago$/, '')}</span>
-                          {Array.isArray(j.matched_skills) && j.matched_skills.length > 0 && (
-                            <>
-                              <span style={{ flex: '0 0 auto', color: 'var(--line)' }}>·</span>
-                              <span title={`Matches resume: ${j.matched_skills.join(', ')}`} style={{ flex: '1 1 auto', minWidth: 0, color: 'var(--accent)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                                {j.matched_skills.slice(0, 3).join(', ')}
-                              </span>
-                            </>
-                          )}
                         </div>
                       </div>
                     </div>

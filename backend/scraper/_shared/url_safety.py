@@ -68,8 +68,10 @@ def _is_public_ip(ip: str) -> bool:
         addr = ipaddress.ip_address(ip)
     except ValueError:
         return False
-    if not _addr_is_public(addr):
-        return False
+    # Python 3.12+ marks RFC 6052 NAT64 (64:ff9b::/96) as is_private; judge it by its embedded IPv4 below.
+    if not (isinstance(addr, ipaddress.IPv6Address) and addr in _NAT64_NET):
+        if not _addr_is_public(addr):
+            return False
     if isinstance(addr, ipaddress.IPv6Address):
         for v4 in _embedded_ipv4s(addr):
             if not _addr_is_public(v4):

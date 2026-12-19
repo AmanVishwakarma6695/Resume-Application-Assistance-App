@@ -143,6 +143,7 @@ function ColumnHead({ title, help }) {
 export default function Persona() {
   const [p, setP] = useState(null)
   const [saved, setSaved] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [sections, setSections] = useState(() => {
     try { const s = JSON.parse(localStorage.getItem('jobnavigator_v2_persona_sections')); if (Array.isArray(s)) return new Set(s) } catch { /* ignore */ }
     return new Set(['Experience'])
@@ -234,6 +235,36 @@ export default function Persona() {
     const rows = list.map((e) => ({ question: e.question || '', answer: e.answer || '' }))
     saveNode('qa_bank', rows, rows.filter((e) => e.question.trim() || e.answer.trim()))
   }
+
+  const saveAll = useCallback(async () => {
+    if (!p || saving) return
+    const pend = timers.current
+    timers.current = {}
+    const payload = {}
+    Object.entries(pend).forEach(([key, e]) => {
+      clearTimeout(e.timer)
+      payload[key] = e.value
+    })
+    if (Object.keys(payload).length === 0) {
+      payload.contact = p.contact || {}
+      payload.work_auth = p.work_auth || {}
+      payload.demographics = p.demographics || {}
+      payload.compensation = p.compensation || {}
+      payload.preferences = p.preferences || {}
+      payload.resume_content = p.resume_content || {}
+      payload.qa_bank = qa.filter((e) => e.question.trim() || e.answer.trim())
+    }
+    setSaving(true)
+    try {
+      await api.patch('/persona', payload)
+      flash()
+    } catch (e) {
+      console.error('persona saveAll', e)
+      pushToast({ kind: 'error', msg: 'Could not save your changes' + (typeof e?.response?.data?.detail === 'string' ? ' — ' + e.response.data.detail : '') })
+    } finally {
+      setSaving(false)
+    }
+  }, [p, qa, saving, flash, pushToast])
   // the removal toast fires up to 5s later, so re-insert into the list as it is
   // *then* rather than the one captured when the ✕ was clicked
   const qaRef = useRef(qa)
@@ -307,6 +338,9 @@ export default function Persona() {
       <Button variant="secondary" size="sm" busy={importing} disabled={!ready || !p} ariaHaspopup="dialog"
         title="Fill contact details and resume content from a base resume or a PDF"
         onClick={() => setImportOpen(true)}>{importing ? 'Parsing…' : 'Import ↑'}</Button>
+      <Button variant="primary" size="sm" busy={saving} disabled={!ready || !p}
+        title="Save all persona details now"
+        onClick={saveAll}>{saving ? 'Saving…' : 'Save'}</Button>
     </HeaderRow>
   )
 

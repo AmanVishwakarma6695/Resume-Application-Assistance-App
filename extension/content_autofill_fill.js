@@ -543,26 +543,56 @@
     return true;
   }
 
+  function isAutoApplyTarget(targets) {
+    if (!targets || !Array.isArray(targets.urls) || !targets.expiresAt || Date.now() > targets.expiresAt) return false;
+    const norm = (u) => { try { const p = new URL(u); return p.origin + p.pathname; } catch (e) { return String(u || ''); } };
+    const here = norm(window.location.href);
+    const ref = document.referrer ? norm(document.referrer) : '';
+    return targets.urls.some((u) => {
+      const target = norm(u);
+      return here === target || here.startsWith(target) || (ref && (ref === target || ref.startsWith(target)));
+    });
+  }
+
   function initStructured() {
     chrome.storage.sync.get([STRUCTURED_TOGGLE_KEY, STRUCTURED_TRIGGER_KEY], (cfg) => {
-      if (!cfg[STRUCTURED_TOGGLE_KEY]) return;     // feature off
-      _trigger = cfg[STRUCTURED_TRIGGER_KEY] === 'auto' ? 'auto' : 'click';
-      tryMount();
-      if (_host) return;
-      // SPA application forms (Oracle/Workday/Ashby) render after page load, so a
-      // one-shot check finds nothing. Re-check on DOM changes until the button
-      // mounts, then stop. Bounded (60s cap) so it can't observe forever.
-      let done = false;
-      const obs = new MutationObserver(() => {
-        if (done) return;
-        clearTimeout(obs._t);
-        obs._t = setTimeout(async () => {
+      chrome.storage.local.get(['autoApplyTargets'], (local) => {
+        const batchAuto = isAutoApplyTarget(local && local.autoApplyTargets);
+        if (!cfg[STRUCTURED_TOGGLE_KEY] && !batchAuto) return;     // feature off
+        _trigger = (batchAuto || cfg[STRUCTURED_TRIGGER_KEY] === 'auto') ? 'auto' : 'click';
+        tryMount();
+        if (_host) return;
+        // SPA application forms (Oracle/Workday/Ashby) render after page load, so a
+        // one-shot check finds nothing. Re-check on DOM changes until the button
+        // mounts, then stop. Bounded (60s cap) so it can't observe forever.
+        let done = false;
+        const obs = new MutationObserver(() => {
           if (done) return;
-          if (await tryMount()) { done = true; obs.disconnect(); }
-        }, 600);
+          clearTimeout(obs._t);
+          obs._t = setTimeout(async () => {
+            if (done) return;
+            if (await tryMount()) { done = true; obs.disconnect(); }
+          }, 600);
+        });
+        try { obs.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* ignore */ }
+        setTimeout(() => { done = true; try { obs.disconnect(); } catch (e) { /* ignore */ } }, 60000);
       });
-      try { obs.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) { /* ignore */ }
-      setTimeout(() => { done = true; try { obs.disconnect(); } catch (e) { /* ignore */ } }, 60000);
+    });
+  }
+
+  // Bridge for the JobNavigator dashboard to trigger batch auto-apply via the extension.
+  if (window.top === window) {
+    window.addEventListener('message', (ev) => {
+      if (ev.source !== window || ev.origin !== window.location.origin) return;
+      if (!ev.data || ev.data.source !== 'jobnavigator-dashboard' || ev.data.type !== 'auto_apply_batch') return;
+      chrome.runtime.sendMessage({ type: 'auto_apply_batch', urls: ev.data.urls }, (resp) => {
+        const err = chrome.runtime.lastError ? chrome.runtime.lastError.message : null;
+        window.postMessage({
+          source: 'jobnavigator-extension',
+          type: 'auto_apply_batch_ack',
+          ...(resp || { ok: false, error: err || 'Extension error' }),
+        }, window.location.origin);
+      });
     });
   }
 

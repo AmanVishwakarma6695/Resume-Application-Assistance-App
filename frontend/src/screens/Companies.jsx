@@ -304,8 +304,6 @@ export default function Companies() {
     setScraping((m) => ({ ...m, [id]: true }))
     try {
       await api.post(`/scrape/company/${id}`)
-      const c = companies.find((x) => x.id === id)
-      track('company_scraped', { ats: atsId(detectAts((c?.scrape_urls || [])[0])) })
     }
     catch (e) {
       // The scheduled scrape is running: nothing was started, so drop the spinner.
