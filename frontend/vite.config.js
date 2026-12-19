@@ -15,8 +15,8 @@ export default defineConfig({
   },
   server: {
     proxy: {
-      '/api': 'http://127.0.0.1:8000',
-      '/health': 'http://127.0.0.1:8000',
+      '/api': process.env.VITE_API_TARGET || 'http://127.0.0.1:8000',
+      '/health': process.env.VITE_API_TARGET || 'http://127.0.0.1:8000',
     }
   }
 })
