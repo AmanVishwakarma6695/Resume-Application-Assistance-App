@@ -784,11 +784,12 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
   const [saving, setSaving] = useState(false)
   const [lookingUp, setLookingUp] = useState(false)
   const [lookupNote, setLookupNote] = useState(null)
+  const [showManual, setShowManual] = useState(false)
   const ats = detectAts(url)
   const known = ats !== 'Generic'
-  const atsNote = !url ? 'The ATS is detected once you paste a URL.'
+  const atsNote = !url ? 'Auto-detected from the career URL once fetched or pasted.'
     : known ? "Jobs are read from the board's API, so no page settings are needed."
-      : 'Unknown job board. The page is read as HTML. If no jobs are found, set a wait-for selector in the company settings.'
+      : 'Generic job board. The page is read as HTML if structured postings exist.'
   const selNames = [...resumes.filter((r) => selected.includes(r.id)).map((r) => r.name), ...(selected.includes('persona') ? ['Persona'] : [])]
   const scoreNote = selNames.length
     ? `When you score roles from this company, ${selNames.join(', ')} will be used.`
@@ -796,7 +797,7 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
   const toggle = (id) => setSelected((s) => s.includes(id) ? s.filter((x) => x !== id) : [...s, id])
 
   const lookupWithAi = async () => {
-    if (lookingUp || !name.trim()) return
+    if (lookingUp || saving || !name.trim()) return
     setLookingUp(true)
     setLookupNote(null)
     try {
@@ -809,8 +810,8 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
         setSelected(data.selected_resume_ids)
       }
       setLookupNote(data.scrape_url
-        ? (data.verified ? `Verified live ${atsShort(data.detected_ats)} URL` : 'Suggested URL could not be live-verified — review before saving')
-        : 'Could not find a career URL — paste one below')
+        ? (data.verified ? `Verified live ${atsShort(data.detected_ats)} board` : 'Suggested career URL ready — click Add company to save')
+        : 'Could not verify a public career board yet — you can still click Add company or enter one manually')
     } catch (e) {
       pushToast({ kind: 'error', msg: 'AI lookup failed' + errSuffix(e) })
     } finally {
@@ -819,17 +820,27 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
   }
 
   const save = async () => {
-    if (saving) return
+    if (saving || lookingUp) return
     if (!name.trim()) { pushToast({ kind: 'error', msg: 'Company name is required' }); return }
     setSaving(true)
     try {
-      await api.post('/companies', {
+      const autoDiscover = !url.trim()
+      const { data: created } = await api.post('/companies', {
         name: name.trim(),
         aliases: aliases.split(',').map((s) => s.trim()).filter(Boolean),
         scrape_urls: url.trim() ? [url.trim()] : [],
-        tier, scrape_interval_minutes: interval === '' ? null : parseInt(interval) || null,
+        tier,
+        scrape_interval_minutes: interval === '' ? null : parseInt(interval) || null,
         selected_resume_ids: selected,
+        auto_discover: autoDiscover,
       })
+      const createdUrls = Array.isArray(created?.scrape_urls) ? created.scrape_urls : []
+      if (created?.id && createdUrls.length > 0) {
+        api.post(`/scrape/company/${created.id}`).catch(() => {})
+        pushToast({ kind: 'ok', msg: `Added ${created.name || name.trim()} and started fetching roles` })
+      } else {
+        pushToast({ kind: 'ok', msg: `Added ${created?.name || name.trim()}` })
+      }
       onCreated(); onClose()
     } catch (e) {
       pushToast({ kind: 'error', msg: 'Could not add company' + errSuffix(e) })
@@ -837,61 +848,96 @@ function AddModal({ onClose, resumes, personaPopulated, onCreated, pushToast }) 
     }
   }
 
+  const hasPreview = Boolean(url || aliases || selected.length)
+
   return (
     <ModalPanel width={520} title="Add company" onClose={onClose} zIndex={60} style={{ overflow: 'hidden' }}>
-        <HeaderRow align="stretch" style={{ flexDirection: 'column', gap: 3 }}>
-          <Heading className="v2-dialogtitle">Add company</Heading>
-          <Helper>Paste a careers URL — the ATS is read from it.</Helper>
-        </HeaderRow>
-        <div className="v2-scroll" style={{ padding: '15px 22px', display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 470, overflow: 'auto' }}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-            <Label>Career page URL</Label>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
-              {/* ui: keep — the ATS badge: mono 9.5/.05em/pad 3 8 painted by its cc-* class; Tag is 10/.06em/pad 2 8 */}
-              <span className={url ? atsSlug(ats) : undefined} style={{ flex: '0 0 auto', fontFamily: 'var(--mono)', fontSize: 9.5, letterSpacing: '.05em', textTransform: 'uppercase', padding: '3px 8px', borderRadius: 'var(--radius-control)', background: url ? undefined : 'var(--surface-2)', color: url ? undefined : 'var(--muted)', whiteSpace: 'nowrap' }}>{url ? ats : '—'}</span>
-              <Input value={url} onChange={setUrl} placeholder="https://boards.greenhouse.io/acme" mono ariaLabel="Career page URL" style={{ flex: 1, minWidth: 0 }} />
-            </div>
-            <Helper style={{ ...(url && !known ? { color: 'var(--warn)' } : null) }}>{atsNote}</Helper>
+      <HeaderRow align="stretch" style={{ flexDirection: 'column', gap: 3 }}>
+        <Heading className="v2-dialogtitle">Add company</Heading>
+        <Helper>Enter a company name — AI fetches its career page, ATS, and details.</Helper>
+      </HeaderRow>
+      <div className="v2-scroll" style={{ padding: '15px 22px', display: 'flex', flexDirection: 'column', gap: 12, maxHeight: 470, overflow: 'auto' }}>
+        <div
+          style={{ display: 'flex', flexDirection: 'column', gap: 6 }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && name.trim()) {
+              e.preventDefault()
+              save()
+            }
+          }}
+        >
+          <Label>Company name</Label>
+          <div style={{ display: 'flex', gap: 7, alignItems: 'center' }}>
+            <Input value={name} onChange={setName} placeholder="e.g. Razorpay, Swiggy, Stripe" ariaLabel="Company name" style={{ flex: 1, minWidth: 0 }} />
+            <Button variant="ai" size="sm" busy={lookingUp} disabled={!name.trim() || lookingUp || saving} onClick={lookupWithAi}
+              title="Preview AI-fetched career URL, ATS, aliases, and tier">
+              {lookingUp ? 'Fetching…' : 'Fetch details'}
+            </Button>
           </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
+          <Helper>
+            {lookupNote || 'Click Add company directly to auto-fetch everything in one step, or click Fetch details to preview first.'}
+          </Helper>
+        </div>
+
+        {hasPreview && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '10px 12px', borderRadius: 'var(--radius-card)', background: 'var(--surface-2)', border: '1px solid var(--line-soft)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              {/* ui: keep — ATS preview badge painted by cc-* class */}
+              <span className={url ? atsSlug(ats) : undefined} style={{ flex: '0 0 auto', fontFamily: 'var(--mono)', fontSize: 9.5, letterSpacing: '.05em', textTransform: 'uppercase', padding: '3px 8px', borderRadius: 'var(--radius-control)', background: url ? undefined : 'var(--surface)', color: url ? undefined : 'var(--muted)', whiteSpace: 'nowrap' }}>{url ? ats : 'AUTO'}</span>
+              <span style={{ fontFamily: 'var(--mono)', fontSize: 11.5, color: 'var(--ink-2)', wordBreak: 'break-all' }}>{url || 'Career URL will be resolved on save'}</span>
+            </div>
+            <Helper>
+              Tier {tier}
+              {aliases ? ` · Aliases: ${aliases}` : ''}
+              {selNames.length ? ` · Resumes: ${selNames.join(', ')}` : ''}
+            </Helper>
+          </div>
+        )}
+
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', paddingTop: 2 }}>
+          <Button variant="ghost" size="sm" onClick={() => setShowManual((v) => !v)}>
+            {showManual ? 'Hide manual details' : 'Customize details manually'}
+          </Button>
+        </div>
+
+        {showManual && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, paddingTop: 8, borderTop: '1px solid var(--line-soft)' }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <Label>Company name</Label>
-              <div style={{ display: 'flex', gap: 6 }}>
-                <Input value={name} onChange={setName} placeholder="Acme" ariaLabel="Company name" style={{ flex: 1, minWidth: 0 }} />
-                <Button variant="ai" size="sm" busy={lookingUp} disabled={!name.trim() || lookingUp} onClick={lookupWithAi}
-                  title="Use AI to auto-fill career URL, aliases, and tier">
-                  {lookingUp ? 'Finding…' : 'Auto-fill'}
-                </Button>
+              <Label>Career page URL</Label>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 7 }}>
+                {/* ui: keep — the ATS badge: mono 9.5/.05em/pad 3 8 painted by its cc-* class; Tag is 10/.06em/pad 2 8 */}
+                <span className={url ? atsSlug(ats) : undefined} style={{ flex: '0 0 auto', fontFamily: 'var(--mono)', fontSize: 9.5, letterSpacing: '.05em', textTransform: 'uppercase', padding: '3px 8px', borderRadius: 'var(--radius-control)', background: url ? undefined : 'var(--surface-2)', color: url ? undefined : 'var(--muted)', whiteSpace: 'nowrap' }}>{url ? ats : '—'}</span>
+                <Input value={url} onChange={setUrl} placeholder="https://boards.greenhouse.io/acme" mono ariaLabel="Career page URL" style={{ flex: 1, minWidth: 0 }} />
               </div>
-              {lookupNote && <Helper>{lookupNote}</Helper>}
+              <Helper style={{ ...(url && !known ? { color: 'var(--warn)' } : null) }}>{atsNote}</Helper>
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <Label>Aliases</Label>
-              <Input value={aliases} onChange={setAliases} placeholder="Alt names, comma-separated" ariaLabel="Aliases" />
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <Label>Aliases</Label>
+                <Input value={aliases} onChange={setAliases} placeholder="Alt names, comma-separated" ariaLabel="Aliases" />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                <Label>Scrape interval in minutes</Label>
+                <Input type="number" min={1} value={interval} onChange={setIntervalV} placeholder="Use global interval" ariaLabel="Scrape interval in minutes" />
+              </div>
             </div>
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 9 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
               <Label>Tier</Label>
               <Seg opts={TIER_BTNS} value={tier} onPick={setTier} valueKey="v" />
             </div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
-              <Label>Scrape interval in minutes</Label>
-              <Input type="number" min={1} value={interval} onChange={setIntervalV} placeholder="Use global interval" ariaLabel="Scrape interval in minutes" />
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2, borderTop: '1px solid var(--line-soft)', marginTop: 2 }}>
+              <Label style={{ paddingTop: 8 }}>Resumes for scoring</Label>
+              <ResumeChips resumes={resumes} personaPopulated={personaPopulated} selected={selected} toggle={toggle} />
             </div>
+            <Helper style={{ paddingTop: 2 }}>{scoreNote}</Helper>
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6, paddingTop: 2, borderTop: '1px solid var(--line-soft)', marginTop: 2 }}>
-            <Label style={{ paddingTop: 8 }}>Resumes for scoring</Label>
-            <ResumeChips resumes={resumes} personaPopulated={personaPopulated} selected={selected} toggle={toggle} />
-          </div>
-          <Helper style={{ paddingTop: 2 }}>{scoreNote}</Helper>
-          <Helper>Title filters, wait-for selector and max pages use the defaults. Change them in the company settings if needed.</Helper>
-        </div>
-        <FooterRow bg="page" style={{ flex: '0 0 auto' }}>
-          <Helper>Scrapes on the next scheduled run</Helper>
-          <Button variant="secondary" size="sm" onClick={onClose} style={{ marginLeft: 'auto' }}>Cancel</Button>
-          <Button size="sm" onClick={save} busy={saving}>{saving ? 'Saving…' : 'Save'}</Button>
-        </FooterRow>
+        )}
+      </div>
+      <FooterRow bg="page" style={{ flex: '0 0 auto' }}>
+        <Helper>{saving && !url ? 'Fetching company details…' : 'Fetches details & scrapes automatically'}</Helper>
+        <Button variant="secondary" size="sm" onClick={onClose} style={{ marginLeft: 'auto' }}>Cancel</Button>
+        <Button size="sm" onClick={save} busy={saving} disabled={!name.trim() || lookingUp}>{saving ? 'Adding…' : 'Add company'}</Button>
+      </FooterRow>
     </ModalPanel>
   )
 }

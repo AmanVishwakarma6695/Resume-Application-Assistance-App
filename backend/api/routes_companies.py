@@ -73,6 +73,7 @@ class CompanyCreate(BaseModel):
     max_pages: int = 5
     notes: Optional[str] = None
     aliases: List[str] = []
+    auto_discover: bool = False
 
 
 class BulkActivate(BaseModel):
@@ -102,21 +103,60 @@ async def _verify_candidate_url(url: str) -> tuple[str, bool, str]:
         return (clean, False, ats)
 
 
-@router.post("/lookup")
-async def lookup_company(body: CompanyLookup, db: Session = Depends(get_db)):
-    """Use the configured LLM to suggest company details + candidate career URLs, then live-verify them."""
+async def _probe_ats_boards(query: str) -> list[tuple[str, bool, str]]:
+    """Probe well-known public ATS JSON APIs derived from the company slug."""
+    import httpx
+    slugs = []
+    compact = re.sub(r"[^a-z0-9]", "", query.lower())
+    hyphen = re.sub(r"[^a-z0-9]+", "-", query.lower()).strip("-")
+    for s in (compact, hyphen):
+        if s and s not in slugs:
+            slugs.append(s)
+    if not slugs:
+        return []
+
+    cap_slug = re.sub(r"[^A-Za-z0-9]", "", query)
+    probes = []
+    for s in slugs:
+        probes.append((f"https://boards-api.greenhouse.io/v1/boards/{s}/jobs", f"https://boards.greenhouse.io/{s}", "Greenhouse API"))
+        probes.append((f"https://api.lever.co/v0/postings/{s}?mode=json", f"https://jobs.lever.co/{s}", "Lever API"))
+        probes.append((f"https://api.ashbyhq.com/posting-api/job-board/{s}", f"https://jobs.ashbyhq.com/{s}", "Ashby API"))
+    if cap_slug:
+        probes.append((f"https://api.smartrecruiters.com/v1/companies/{cap_slug}/postings", f"https://jobs.smartrecruiters.com/{cap_slug}", "SmartRecruiters API"))
+
+    async def _one(client: httpx.AsyncClient, api_url: str, board_url: str, ats_name: str):
+        try:
+            resp = await client.get(api_url, timeout=5)
+            if resp.status_code != 200:
+                return None
+            data = resp.json()
+            if ats_name == "Greenhouse API" and isinstance(data, dict) and isinstance(data.get("jobs"), list):
+                return (board_url, True, ats_name)
+            if ats_name == "Lever API" and isinstance(data, list) and len(data) > 0:
+                return (board_url, True, ats_name)
+            if ats_name == "Ashby API" and isinstance(data, dict) and isinstance(data.get("jobs"), list):
+                return (board_url, True, ats_name)
+            if ats_name == "SmartRecruiters API" and isinstance(data, dict) and data.get("content"):
+                return (board_url, True, ats_name)
+        except Exception:
+            return None
+        return None
+
     import asyncio
-    import json as _json
+    async with httpx.AsyncClient(timeout=5, follow_redirects=True) as client:
+        res = await asyncio.gather(*(_one(client, a, b, t) for a, b, t in probes))
+    return [r for r in res if r is not None]
+
+
+async def _lookup_company_details(db: Session, query: str) -> dict:
+    """Resolve company metadata and career board URL via LLM + live ATS probing."""
+    import asyncio
     from backend.analyzer.llm_client import call_llm, NonRetryableLLMError
     from backend.analyzer.model_json import parse_model_json
     from backend.accounts.owned import get_persona as _get_persona
 
-    query = (body.name or "").strip()
-    if not query:
-        raise HTTPException(status_code=422, detail="Company name is required")
-
     persona = _get_persona(db)
-    prefs = persona.preferences or {}
+    prefs = (persona.preferences or {}) if persona else {}
     default_resumes = _default_resume_ids(db)
     role_hint = prefs.get("preferred_roles") or prefs.get("experience_level") or ""
 
@@ -132,28 +172,38 @@ async def lookup_company(body: CompanyLookup, db: Session = Depends(get_db)):
     if role_hint:
         prompt += f"\nCandidate target roles: {role_hint}"
 
+    data = {}
+    llm_error = None
     try:
         resp = await call_llm(prompt, system, max_tokens=500)
         data = parse_model_json(resp["text"])
     except NonRetryableLLMError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        llm_error = e
+        logger.info(f"Company lookup LLM unavailable for {query!r}: {e}")
     except Exception as e:
+        llm_error = e
         logger.warning(f"Company lookup LLM failed for {query!r}: {e}")
-        raise HTTPException(status_code=502, detail=f"LLM lookup failed: {e}")
 
     raw_urls = [u for u in (data.get("candidate_urls") or []) if isinstance(u, str) and u.strip()][:5]
-    checks = await asyncio.gather(*(_verify_candidate_url(u) for u in raw_urls)) if raw_urls else []
+    ats_task = _probe_ats_boards(query)
+    url_task = asyncio.gather(*(_verify_candidate_url(u) for u in raw_urls)) if raw_urls else asyncio.sleep(0, result=[])
+    ats_hits, checks = await asyncio.gather(ats_task, url_task)
 
-    # Prefer a verified known-ATS board, then any verified URL, then the first LLM suggestion.
     chosen_url, verified, detected = ("", False, "Generic (Playwright)")
     known_ok = [c for c in checks if c[1] and not c[2].startswith("Generic")]
     any_ok = [c for c in checks if c[1]]
-    if known_ok:
+    if ats_hits:
+        chosen_url, verified, detected = ats_hits[0]
+    elif known_ok:
         chosen_url, verified, detected = known_ok[0]
     elif any_ok:
         chosen_url, verified, detected = any_ok[0]
     elif checks:
         chosen_url, verified, detected = checks[0]
+    elif llm_error is not None:
+        compact = re.sub(r"[^a-z0-9]", "", query.lower())
+        if compact:
+            chosen_url = f"https://www.{compact}.com/careers"
 
     tier_val = data.get("tier")
     tier = tier_val if tier_val in (1, 2, 3) else 2
@@ -168,6 +218,15 @@ async def lookup_company(body: CompanyLookup, db: Session = Depends(get_db)):
         "verified": verified,
         "selected_resume_ids": default_resumes,
     }
+
+
+@router.post("/lookup")
+async def lookup_company(body: CompanyLookup, db: Session = Depends(get_db)):
+    """Use the configured LLM and public ATS probing to suggest company details + verified career URLs."""
+    query = (body.name or "").strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Company name is required")
+    return await _lookup_company_details(db, query)
 
 
 @router.get("")
@@ -341,18 +400,37 @@ def _name_taken(name: str) -> _CompanyInputError:
 
 
 @router.post("")
-def create_company(data: CompanyCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
-    existing = db.query(Company).filter(func.lower(Company.name) == data.name.lower()).first()
+async def create_company(data: CompanyCreate, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    name = (data.name or "").strip()
+    if not name:
+        raise HTTPException(status_code=422, detail="Company name is required")
+    scrape_urls = [u for u in data.scrape_urls if u.strip()]
+    aliases = [a.strip() for a in data.aliases if a and a.strip()]
+    tier = data.tier
+    selected_resume_ids = list(data.selected_resume_ids)
+    if data.auto_discover and not scrape_urls:
+        found = await _lookup_company_details(db, name)
+        name = found.get("name") or name
+        if found.get("scrape_url"):
+            scrape_urls = [found["scrape_url"]]
+        if not aliases and found.get("aliases"):
+            aliases = found["aliases"]
+        if found.get("tier") in (1, 2, 3):
+            tier = found["tier"]
+        if not selected_resume_ids and found.get("selected_resume_ids"):
+            selected_resume_ids = found["selected_resume_ids"]
+
+    existing = db.query(Company).filter(func.lower(Company.name) == name.lower()).first()
     if existing:
-        return _name_taken(data.name).response()
+        return _name_taken(name).response()
     try:
-        resume_ids = _checked_resume_ids(db, data.selected_resume_ids)
+        resume_ids = _checked_resume_ids(db, selected_resume_ids)
     except _CompanyInputError as e:
         return e.response()
     company = Company(
-        name=data.name,
-        tier=data.tier,
-        scrape_urls=[u for u in data.scrape_urls if u.strip()],
+        name=name,
+        tier=tier,
+        scrape_urls=scrape_urls,
         selected_resume_ids=resume_ids,
         scrape_interval_minutes=data.scrape_interval_minutes,
         title_include_expr=data.title_include_expr,
@@ -360,7 +438,7 @@ def create_company(data: CompanyCreate, background_tasks: BackgroundTasks, db: S
         wait_for_selector=data.wait_for_selector,
         max_pages=data.max_pages,
         notes=data.notes,
-        aliases=[a.strip() for a in data.aliases if a and a.strip()],
+        aliases=aliases,
         active=True,
         playwright_enabled=True,
     )
@@ -371,10 +449,10 @@ def create_company(data: CompanyCreate, background_tasks: BackgroundTasks, db: S
         # QA F10 / T5-03: a concurrent create of the same name (two tabs) passed the check
         # above too; the unique constraint caught the second one.
         db.rollback()
-        taken = db.query(Company.id).filter(func.lower(Company.name) == data.name.lower()).first()
+        taken = db.query(Company.id).filter(func.lower(Company.name) == name.lower()).first()
         if taken is None:
             raise
-        return _name_taken(data.name).response()
+        return _name_taken(name).response()
 
     return _company_to_dict(company)
 
