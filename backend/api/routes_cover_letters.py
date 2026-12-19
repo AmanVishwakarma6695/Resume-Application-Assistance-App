@@ -420,7 +420,9 @@ async def _generate_inner(resume_id, job_id, voice, length, template, page_forma
         # Detached snapshot: phase 1b resolves the JD after this session closes,
         # so no pooled connection is held across a live page fetch.
         job_ref = SimpleNamespace(id=job.id, description=job.description,
-                                  url=job_link(job), cached_page_text=job.cached_page_text)
+                                  url=job_link(job), cached_page_text=job.cached_page_text,
+                                  title=job.title, company=job.company,
+                                  location=job.location, remote_type=getattr(job, "remote_type", None))
 
         # Resolve the evidence source: Persona.resume_content or a Resume row.
         persona_as_base = (resume_id == "persona")

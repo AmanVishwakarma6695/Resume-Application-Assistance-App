@@ -262,7 +262,7 @@ export default function Settings() {
                 <Input
                   value={values.llm_model || ''}
                   onChange={(v) => setKey('llm_model', v)}
-                  placeholder="gemini-2.5-flash"
+                  placeholder="gemini-3.5-flash-lite"
                   mono
                   ariaLabel="Primary LLM model"
                 />

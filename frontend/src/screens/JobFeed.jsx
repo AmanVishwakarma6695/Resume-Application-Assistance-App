@@ -1049,9 +1049,16 @@ export default function V2JobFeed() {
         if (done.length) {
           // resolve OK vs failed from the run's actual status, not just "it left in-flight"
           const status = {}   // `${id}:${job_type}` → status
+          const errByKey = {} // `${id}:${job_type}` → error string
           try {
             const { data: fin } = await api.get('/monitor/finished', { params: { job_ids: done.map(([id]) => id).join(','), since: Math.floor(Date.now() - 20000) } })
-            ;(fin || []).forEach((r) => { const k = `${r.target_job_id}:${r.job_type}`; if (!(k in status)) status[k] = r.status })
+            ;(fin || []).forEach((r) => {
+              const k = `${r.target_job_id}:${r.job_type}`
+              if (!(k in status)) {
+                status[k] = r.status
+                if (r.error) errByKey[k] = r.error
+              }
+            })
           } catch { /* status unknown — assume ok */ }
           for (const [id, gone] of done) {
             let fresh = null
@@ -1061,11 +1068,12 @@ export default function V2JobFeed() {
             const mine = meta && (meta.op === 'tailor' ? gone.has(TAILOR) : (gone.has(ANALYZE) || gone.has(SCORE_RESUME)))
             if (mine) {
               const ok = !([...gone].some((t) => status[`${id}:${t}`] === 'failed'))
+              const errMsg = !ok ? [...gone].map((t) => errByKey[`${id}:${t}`]).find(Boolean) : ''
               // a finished tailor has a resume to show; a finished score doesn't
               const rid = ok && meta.op === 'tailor' ? fresh?.tailored_resume_id : null
               pushToast({
                 kind: ok ? 'success' : 'error',
-                msg: `${meta.op === 'tailor' ? (ok ? 'Tailored' : 'Tailoring failed for') : (ok ? 'Scored' : 'Scoring failed for')} "${meta.title}"${meta.company ? ` at ${meta.company}` : ''}`,
+                msg: `${meta.op === 'tailor' ? (ok ? 'Tailored' : 'Tailoring failed for') : (ok ? 'Scored' : 'Scoring failed for')} "${meta.title}"${meta.company ? ` at ${meta.company}` : ''}${errMsg ? ` — ${errMsg}` : ''}`,
                 ...(rid ? { action: 'Open ↗', onAction: () => navigate(`/resumes/${rid}`) } : {}),
               })
               delete pendingRef.current[id]
@@ -1867,6 +1875,22 @@ export default function V2JobFeed() {
                             <Helper>{`Loading ${hostOf(frameSrc).replace(/^www\./, '')} …`}</Helper>
                           </div>
                         )}
+                      </div>
+                    ) : openLink(d) && (d.description || '').trim() ? (
+                      /* frame-blocked site with extracted description — show readable posting instead of dead frame wall */
+                      <div style={{ flex: '1 0 auto', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+                        <div style={{ flex: '0 0 auto', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '10px 30px', borderBottom: '1px solid var(--line)', background: 'var(--surface-2)' }}>
+                          <span style={{ fontSize: 12.5, color: 'var(--text-2)' }}>
+                            {d.company} blocks embedded previews · Showing extracted job description
+                          </span>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <Button size="xs" href={openLink(d)} target="_blank">Open in new tab ↗</Button>
+                            {dCached && <Button variant="secondary" size="xs" hover="v2-act" onClick={() => setViewCached(true)}>Cached snapshot</Button>}
+                          </div>
+                        </div>
+                        <div style={{ padding: '24px 30px 36px', maxWidth: '78ch', fontSize: 13.5, lineHeight: '22px', color: 'var(--text)', whiteSpace: 'pre-wrap' }}>
+                          {d.description.trim()}
+                        </div>
                       </div>
                     ) : openLink(d) ? (
                       /* frame-blocked — canonical design panel */

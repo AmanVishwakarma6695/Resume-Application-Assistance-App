@@ -9,8 +9,20 @@ from backend.accounts.settings import get_setting, resolve_setting, PROVIDER_KEY
 from backend.models.db import SessionLocal
 
 DEFAULT_PROVIDER = "gemini"
-DEFAULT_MODEL = "gemini-2.5-flash"
+DEFAULT_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-flash-latest", "gemini-3.1-flash-lite")
 GEMINI_OPENAI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/openai/"
+
+
+def _normalize_gemini_model(model: str) -> str:
+    """Map retired/IDE-only model aliases to supported Gemini API model IDs."""
+    m = (model or "").strip()
+    if not m:
+        return DEFAULT_MODEL
+    low = m.lower()
+    if low.startswith("gemini-3.8-"):
+        return DEFAULT_MODEL
+    return m
 OPENCODE_GO_BASE_URL = "https://opencode.ai/zen/v1"
 REASONING_EFFORTS: dict[str, tuple[str, ...]] = {}
 _llm_feature: ContextVar[str] = ContextVar("jn_llm_feature", default="")
@@ -99,7 +111,10 @@ def resolve_llm_config(feature: str = "", db=None) -> dict:
         model = (_get_setting(db, f"{prefix}model", "") if prefix else "") or _get_setting(db, "llm_model", DEFAULT_MODEL)
         effort = (_get_setting(db, f"{prefix}effort", "") if prefix else "") or _get_setting(db, "llm_effort", "")
         provider = (provider or DEFAULT_PROVIDER).strip().lower()
-        return {"provider": provider, "model": (model or DEFAULT_MODEL).strip(), "api_key": provider_api_key(db, provider), "effort": effort or ""}
+        resolved_model = (model or DEFAULT_MODEL).strip()
+        if provider == "gemini":
+            resolved_model = _normalize_gemini_model(resolved_model)
+        return {"provider": provider, "model": resolved_model, "api_key": provider_api_key(db, provider), "effort": effort or ""}
     finally:
         if own_db:
             db.close()
@@ -218,6 +233,7 @@ async def _dispatch(provider, model, api_key, prompt, system, max_tokens, cached
         base_url = None
         key = api_key
         if provider == "gemini":
+            model = _normalize_gemini_model(model)
             base_url, key = GEMINI_OPENAI_BASE_URL, key or os.getenv("GEMINI_API_KEY", "")
         elif provider == "openrouter":
             base_url = "https://openrouter.ai/api/v1"
@@ -255,14 +271,26 @@ async def call_llm(prompt, system, max_tokens=1200, cached_prefix=None, provider
         db.close()
     last = None
     for config in [primary] + ([fallback] if fallback else []):
+        current_model = config["model"]
+        tried_models = {current_model}
         for attempt in range(4):
             try:
-                result = await _dispatch(config["provider"], config["model"], config["api_key"], prompt, system, max_tokens, cached_prefix=cached_prefix, effort=config["effort"])
-                return {**result, "provider": config["provider"], "model": config["model"]}
+                result = await _dispatch(config["provider"], current_model, config["api_key"], prompt, system, max_tokens, cached_prefix=cached_prefix, effort=config["effort"])
+                return {**result, "provider": config["provider"], "model": current_model}
             except NonRetryableLLMError:
                 raise
             except Exception as exc:
                 last = exc
+                status = getattr(exc, "status_code", None)
+                msg_low = str(exc).lower()
+                if config["provider"] == "gemini" and (status == 404 or "not found" in msg_low or "no longer available" in msg_low):
+                    nxt = next((m for m in GEMINI_FALLBACK_MODELS if m not in tried_models), None)
+                    if nxt:
+                        tried_models.add(nxt)
+                        current_model = nxt
+                        continue
+                if status in (401, 403):
+                    raise
                 if attempt < 3:
                     await asyncio.sleep(2 ** (attempt + 1))
     raise last or RuntimeError("LLM call failed")

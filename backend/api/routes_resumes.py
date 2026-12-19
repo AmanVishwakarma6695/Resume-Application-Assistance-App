@@ -1034,7 +1034,7 @@ def _persist_job_description(job_id, description: str) -> None:
 
 
 async def _resolve_tailoring_jd(job, db=None) -> str:
-    """Resolve the JD text to tailor against, best-quality first: job.description, then a live fetch persisted back to job.description, then the noisier job.cached_page_text as a last resort; returns "" when nothing usable exists.
+    """Resolve the JD text to tailor against, best-quality first: job.description, then a live fetch persisted back to job.description, then the noisier job.cached_page_text, then structured role metadata as a last resort; returns "" when nothing usable exists.
 
     `job` may be a detached snapshot: with db=None the fetched text is persisted
     through a short session of its own, so no connection is held across the
@@ -1053,7 +1053,18 @@ async def _resolve_tailoring_jd(job, db=None) -> str:
             else:
                 _persist_job_description(job.id, fetched)
             return fetched
-    return job.cached_page_text or ""
+    if (job.cached_page_text or "").strip():
+        return job.cached_page_text
+    meta_parts = []
+    if getattr(job, "title", None):
+        meta_parts.append(f"Role: {job.title}")
+    if getattr(job, "company", None):
+        meta_parts.append(f"Company: {job.company}")
+    if getattr(job, "location", None):
+        meta_parts.append(f"Location: {job.location}")
+    if getattr(job, "remote_type", None):
+        meta_parts.append(f"Work type: {job.remote_type}")
+    return "\n".join(meta_parts) if len(meta_parts) >= 2 else ""
 
 
 # Appended to the second attempt when the first reply carried no JSON: the model
@@ -1116,7 +1127,9 @@ async def _tailor_impl(base_resume_id: str, job_id: str | None, job_description_
                     raise RuntimeError(f"Tailor: job {job_id} missing at execution time")
                 job_name = f"{job.company} \u2014 {job.title}" if job.company else (job.title or "")
                 job_ref = SimpleNamespace(id=job.id, description=job.description,
-                                          url=job_link(job), cached_page_text=job.cached_page_text)
+                                          url=job_link(job), cached_page_text=job.cached_page_text,
+                                          title=job.title, company=job.company,
+                                          location=job.location, remote_type=getattr(job, "remote_type", None))
 
             # Persona-as-base uses a constrained prompt (select 3-5 bullets per role from the
             # rich pool); falls back to the standard cv_tailor_prompt if unconfigured.

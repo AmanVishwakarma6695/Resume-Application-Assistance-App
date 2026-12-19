@@ -319,7 +319,25 @@ async def _fetch_job_text(job_id, url: str) -> str | None:
         return None
     if is_levels_job(url):
         return await _levels_text(job_id, url)
-    logger.info(f"Job {job_id}: no text available, fetching live page")
+    logger.info(f"Job {job_id}: no text available, trying ATS/page description fetch")
+    try:
+        from backend.scraper.ats._descriptions import _fetch_job_description
+        fetched = await _fetch_job_description(url)
+        if fetched and len(fetched.strip()) > 50:
+            db = SessionLocal()
+            try:
+                row = db.query(Job).filter(Job.id == job_id).first()
+                if row is not None and not (row.description or "").strip():
+                    row.description = fetched
+                    db.commit()
+            except Exception as e:
+                db.rollback()
+                logger.warning(f"Job {job_id}: could not save fetched description: {e}")
+            finally:
+                db.close()
+            return fetched.strip()
+    except Exception as e:
+        logger.debug(f"Job {job_id}: ATS description fetch skipped: {e}")
     try:
         from backend.api.routes_applications import _cache_job_page
         await _cache_job_page(str(job_id), url)

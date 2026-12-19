@@ -161,6 +161,44 @@ async def _fetch_job_description(url: str, job: dict = None) -> str | None:
         return None
 
 
+def _extract_apple_description(html: str) -> str | None:
+    """Extract structured job description sections from Apple's React static router hydration payload."""
+    if not html:
+        return None
+    m = re.search(
+        r'window\.__staticRouterHydrationData\s*=\s*JSON\.parse\("((?:[^"\\]|\\.)*)"\)',
+        html,
+    )
+    if not m:
+        return None
+    try:
+        payload = json.loads(json.loads('"' + m.group(1) + '"'))
+    except Exception:
+        return None
+    jd = ((payload.get("loaderData") or {}).get("jobDetails") or {}).get("jobsData") or {}
+    if not isinstance(jd, dict):
+        return None
+
+    sections = []
+    for key, heading in (
+        ("jobSummary", "Summary"),
+        ("description", "Description"),
+        ("responsibilities", "Responsibilities"),
+        ("minimumQualifications", "Minimum Qualifications"),
+        ("preferredQualifications", "Preferred Qualifications"),
+    ):
+        raw = jd.get(key)
+        if not raw or not isinstance(raw, str):
+            continue
+        txt = BeautifulSoup(_html_module.unescape(raw), "html.parser").get_text(
+            separator="\n", strip=True
+        )
+        if txt:
+            sections.append(f"{heading}\n{txt}")
+    out = "\n\n".join(sections).strip()
+    return out[:30_000] if len(out) >= 50 else None
+
+
 async def _fetch_description_ats(url: str, job: dict = None) -> str | None:
     """Try ATS-specific APIs to get job description. Returns plaintext or None.
 
@@ -615,6 +653,47 @@ async def _fetch_description_ats(url: str, job: dict = None) -> str | None:
                         text = soup.get_text(separator="\n", strip=True)
                         if len(text) >= 50:
                             return text[:30_000]
+        return None
+
+    # ── Apple Careers: hydration JSON inside window.__staticRouterHydrationData ──
+    if _host_matches(url, "jobs.apple.com"):
+        from backend.scraper._shared.url_safety import safe_get
+        resp = await safe_get(url, timeout=15, headers={"User-Agent": _USER_AGENT})
+        if resp.status_code == 200:
+            desc = _extract_apple_description(resp.text)
+            if desc:
+                return desc
+        return None
+
+    # ── Rippling ATS: ats.rippling.com/{slug}/jobs/{uuid} -> public JSON API ──
+    if _host_matches(url, "ats.rippling.com"):
+        parts = [p for p in parsed.path.strip("/").split("/") if p]
+        if len(parts) >= 3 and parts[1] == "jobs":
+            slug, job_uuid = parts[0], parts[2]
+            api_url = f"https://api.rippling.com/platform/api/ats/v1/board/{slug}/jobs/{job_uuid}"
+            async with httpx.AsyncClient(timeout=15, follow_redirects=True) as client:
+                resp = await client.get(api_url)
+                if resp.status_code == 200:
+                    data = json.loads(resp.text)
+                    raw_desc = data.get("description")
+                    blocks = []
+                    if isinstance(raw_desc, dict):
+                        for label in ("company", "role", "responsibilities", "qualifications", "benefits"):
+                            val = raw_desc.get(label)
+                            if val and isinstance(val, str):
+                                t = BeautifulSoup(val, "html.parser").get_text(separator="\n", strip=True)
+                                if t:
+                                    blocks.append(t)
+                        for k, val in raw_desc.items():
+                            if k not in ("company", "role", "responsibilities", "qualifications", "benefits") and isinstance(val, str) and val.strip():
+                                t = BeautifulSoup(val, "html.parser").get_text(separator="\n", strip=True)
+                                if t:
+                                    blocks.append(t)
+                    elif isinstance(raw_desc, str) and raw_desc.strip():
+                        blocks.append(BeautifulSoup(raw_desc, "html.parser").get_text(separator="\n", strip=True))
+                    text = "\n\n".join(blocks).strip()
+                    if len(text) >= 50:
+                        return text[:30_000]
         return None
 
     return None
