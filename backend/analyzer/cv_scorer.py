@@ -885,6 +885,7 @@ async def score_single_job(job_id: str, cv_ids: list = None, depth: str = "full"
 
         job_title = job.title
         job_company = job.company
+        job_location = getattr(job, "location", None)
         job_url = job_link(job)
 
         if cv_ids:
@@ -908,6 +909,13 @@ async def score_single_job(job_id: str, cv_ids: list = None, depth: str = "full"
     # ── Phase 1b: live page fetch, with the connection already released ──
     if not job_text:
         job_text = await _fetch_job_text(job_id, job_url)
+    if not job_text and job_title and job_company:
+        # Manual single-role score on a bot-protected site falls back to role metadata
+        # so the user still gets a role/domain fit score instead of an empty skip.
+        bits = [f"Role: {job_title}", f"Company: {job_company}"]
+        if job_location:
+            bits.append(f"Location: {job_location}")
+        job_text = "\n".join(bits)
     if not job_text:
         logger.warning(f"Job {job_id} has no text, skipping scoring")
         return "No job text to score"

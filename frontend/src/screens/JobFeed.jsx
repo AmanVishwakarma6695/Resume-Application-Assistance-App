@@ -1889,7 +1889,11 @@ export default function V2JobFeed() {
                           </div>
                         </div>
                         <div style={{ padding: '24px 30px 36px', maxWidth: '78ch', fontSize: 13.5, lineHeight: '22px', color: 'var(--text)', whiteSpace: 'pre-wrap' }}>
-                          {d.description.trim()}
+                          {d.description.trim().split(/(\*\*[^*\n]+\*\*)/g).map((part, idx) => (
+                            part.startsWith('**') && part.endsWith('**') && part.length > 4
+                              ? <strong key={idx}>{part.slice(2, -2)}</strong>
+                              : part
+                          ))}
                         </div>
                       </div>
                     ) : openLink(d) ? (
