@@ -270,6 +270,7 @@ def list_jobs(
     title_search: str | None = None,
     min_salary: int | None = None,
     max_salary: int | None = None,
+    search_session_id: str | None = None,
     resume_match: bool = False,
     sort_by: str | None = Query("date", pattern="^(date|score|salary|company)$"),
     # ge=0: without a lower bound a negative limit reaches Postgres as LIMIT -5,
@@ -307,6 +308,11 @@ def list_jobs(
         q = q.filter(Job.best_cv_score <= float(max_score))
     if search_id:
         q = q.filter(Job.search_id == search_id)
+    if search_session_id:
+        from backend.models.db import SearchSession
+        sess = db.query(SearchSession).filter(SearchSession.id == search_session_id).first()
+        sess_ids = list(sess.job_ids or []) if sess else []
+        q = q.filter(Job.id.in_(sess_ids)) if sess_ids else q.filter(Job.id.is_(None))
     if h1b_verdict:
         vals = [v.strip() for v in h1b_verdict.split(",") if v.strip()]
         q = q.filter(Job.h1b_verdict.in_(vals)) if len(vals) > 1 else q.filter(Job.h1b_verdict == vals[0])
@@ -960,6 +966,215 @@ def _known_posting(db, external_id: str, content_hash: str, url: str | None = No
     if row is not None and row.duplicate_of:
         row = db.query(Job).filter(Job.id == row.duplicate_of).first() or row
     return row
+
+
+@router.post("/search", status_code=202)
+async def start_intelligent_search(body: dict, request: Request, db: Session = Depends(get_db)):  # noqa: B008
+    """Start an asynchronous multi-source LLM-assisted job discovery session."""
+    import asyncio
+    from backend.analyzer.resume_profile import load_resume_profile
+    from backend.analyzer.search_planner import plan_job_search
+    from backend.countries import DEFAULT_COUNTRY
+    from backend.models.db import SearchSession
+    from backend.scraper.discovery_engine import JobSearchOrchestrator, select_sources
+
+    payload = body or {}
+    query = str(payload.get("query") or "").strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Search query is required")
+
+    sources = payload.get("sources")
+    if isinstance(sources, str):
+        sources = [s.strip() for s in sources.split(",") if s.strip()]
+    max_pages = max(1, min(10, int(payload.get("max_pages") or 3)))
+    results_wanted = max(10, min(200, int(payload.get("results_wanted") or 30)))
+    hours_old = max(1, min(720, int(payload.get("hours_old") or 72)))
+    location = str(payload.get("location") or "").strip()
+    country = str(payload.get("country") or DEFAULT_COUNTRY).strip() or DEFAULT_COUNTRY
+    remote_only = bool(payload.get("remote_only", False))
+
+    profile = load_resume_profile(db)
+    user_ctx = {
+        "skills": profile.skills[:10] if profile.is_populated else [],
+        "roles": profile.roles[:5] if profile.is_populated else [],
+        "location": location,
+        "remote_only": remote_only,
+    }
+    plan = await plan_job_search(query, user_context=user_ctx)
+    chosen_sources = select_sources(plan, requested=sources)
+
+    sess = SearchSession(
+        original_query=query,
+        search_plan=plan.model_dump(),
+        expanded_queries=plan.query_variations,
+        selected_sources=chosen_sources,
+        status="PENDING",
+        source_progress={s: {"status": "pending", "fetched": 0, "pages": 0, "error": None} for s in chosen_sources},
+    )
+    db.add(sess)
+    db.commit()
+    db.refresh(sess)
+
+    account_id = getattr(request.state, "account_id", None)
+    orch = JobSearchOrchestrator()
+    asyncio.create_task(
+        orch.run_session(
+            str(sess.id),
+            account_id,
+            query,
+            sources=chosen_sources,
+            max_pages=max_pages,
+            results_wanted=results_wanted,
+            hours_old=hours_old,
+            location=location,
+            country=country,
+            remote_only=remote_only,
+            user_context=user_ctx,
+            precomputed_plan=plan,
+        )
+    )
+    return {
+        "search_id": str(sess.id),
+        "status": sess.status,
+        "search_plan": sess.search_plan,
+        "expanded_queries": sess.expanded_queries,
+        "selected_sources": sess.selected_sources,
+    }
+
+
+@router.get("/search/{search_session_id}")
+def get_search_session_status(search_session_id: str, db: Session = Depends(get_db)):  # noqa: B008
+    """Return live progress, per-source status, and counts for a SearchSession."""
+    from backend.models.db import SearchSession
+
+    sess = db.query(SearchSession).filter(SearchSession.id == search_session_id).first()
+    if not sess:
+        raise HTTPException(status_code=404, detail="Search session not found")
+    return {
+        "search_id": str(sess.id),
+        "original_query": sess.original_query,
+        "status": sess.status,
+        "search_plan": sess.search_plan or {},
+        "expanded_queries": sess.expanded_queries or [],
+        "selected_sources": sess.selected_sources or [],
+        "source_progress": sess.source_progress or {},
+        "total_discovered": sess.total_discovered or 0,
+        "total_fetched": sess.total_fetched or 0,
+        "total_normalized": sess.total_normalized or 0,
+        "duplicates_removed": sess.duplicates_removed or 0,
+        "total_stored": sess.total_stored or 0,
+        "rejected_count": sess.rejected_count or 0,
+        "failed_connector_count": sess.failed_connector_count or 0,
+        "error_details": sess.error_details or [],
+        "job_ids": sess.job_ids or [],
+        "started_at": sess.started_at.isoformat() if sess.started_at else None,
+        "completed_at": sess.completed_at.isoformat() if sess.completed_at else None,
+        "cancelled": bool(sess.cancelled),
+    }
+
+
+@router.post("/search/{search_session_id}/cancel")
+def cancel_search_session(search_session_id: str, db: Session = Depends(get_db)):  # noqa: B008
+    """Request cancellation of an active SearchSession."""
+    from backend.models.db import SearchSession
+
+    sess = db.query(SearchSession).filter(SearchSession.id == search_session_id).first()
+    if not sess:
+        raise HTTPException(status_code=404, detail="Search session not found")
+    sess.cancelled = True
+    if sess.status in ("PENDING", "RUNNING"):
+        sess.status = "CANCELLED"
+    db.commit()
+    return {"search_id": str(sess.id), "status": sess.status, "cancelled": True}
+
+
+@router.post("/score-batch", status_code=202)
+async def score_jobs_batch(body: Optional[dict] = None, db: Session = Depends(get_db)):  # noqa: B008
+    """Score multiple unscored (or specified) jobs against base resumes in the background."""
+    from backend.analyzer.cv_scorer import score_single_job
+    from backend.job_monitor import launch_background
+
+    payload = body or {}
+    depth = str(payload.get("depth") or "light").strip().lower()
+    if depth not in ("light", "full"):
+        depth = "light"
+    job_ids = [str(x) for x in (payload.get("job_ids") or []) if x]
+    limit = max(1, min(100, int(payload.get("limit") or 25)))
+    if not job_ids:
+        rows = db.query(Job.id).filter(*_unscored_filter()).order_by(Job.discovered_at.desc()).limit(limit).all()
+        job_ids = [str(r[0]) for r in rows]
+
+    async def _do():
+        scored = 0
+        for jid in job_ids:
+            try:
+                await score_single_job(jid, depth=depth)
+                scored += 1
+            except Exception:
+                continue
+        return {"scored": scored, "requested": len(job_ids)}
+
+    run_id = launch_background("score_batch", _do, trigger="manual")
+    return {"run_id": run_id, "status": "running", "queued": len(job_ids)}
+
+
+@router.post("/ai-search")
+async def ai_search_jobs(body: dict, request: Request, db: Session = Depends(get_db)):  # noqa: B008
+    """Expand a job search query with the configured LLM and run multi-source discovery."""
+    from backend.analyzer.resume_profile import load_resume_profile
+    from backend.analyzer.search_planner import plan_job_search
+    from backend.countries import DEFAULT_COUNTRY
+    from backend.models.db import SearchSession
+    from backend.scraper.discovery_engine import JobSearchOrchestrator, select_sources
+
+    query = str((body or {}).get("query") or "").strip()
+    if not query:
+        raise HTTPException(status_code=422, detail="Search query is required")
+
+    location = str((body or {}).get("location") or "").strip()
+    remote_only = bool((body or {}).get("remote_only", False))
+    profile = load_resume_profile(db)
+    user_ctx = {
+        "skills": profile.skills[:10] if profile.is_populated else [],
+        "roles": profile.roles[:5] if profile.is_populated else [],
+        "location": location,
+        "remote_only": remote_only,
+    }
+    plan = await plan_job_search(query, user_context=user_ctx)
+    chosen_sources = select_sources(plan)
+
+    sess = SearchSession(
+        original_query=query,
+        search_plan=plan.model_dump(),
+        expanded_queries=plan.query_variations,
+        selected_sources=chosen_sources,
+        status="PENDING",
+    )
+    db.add(sess)
+    db.commit()
+    db.refresh(sess)
+
+    orch = JobSearchOrchestrator()
+    res = await orch.run_session(
+        str(sess.id),
+        getattr(request.state, "account_id", None),
+        query,
+        sources=chosen_sources,
+        location=location,
+        country=str((body or {}).get("country") or DEFAULT_COUNTRY),
+        remote_only=remote_only,
+        user_context=user_ctx,
+        precomputed_plan=plan,
+    )
+    return {
+        "search_id": str(sess.id),
+        "query": query,
+        "expanded_queries": plan.query_variations,
+        "jobs_found": res["total_discovered"],
+        "new_jobs": res["total_stored"],
+        "duplicates_removed": res["duplicates_removed"],
+        "error": None,
+    }
 
 
 @router.post("/save-from-extension")
