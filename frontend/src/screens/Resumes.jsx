@@ -57,6 +57,7 @@ export default function V2Resumes() {
   const [reload, setReload] = useState(0)   // "Try again" re-arms the settle below
   const [q, setQ] = useState('')
   const [addOpen, setAddOpen] = useState(false)
+  const [creatingFromPersona, setCreatingFromPersona] = useState(false)
   const [showArchived, setShowArchived] = useState(false)
   const [loadErr, setLoadErr] = useState(false)   // a failed load is not an empty account
   const [inflight, setInflight] = useState([])   // [{baseId, jobId}] tailors in progress
@@ -113,6 +114,19 @@ export default function V2Resumes() {
   }, [load])
 
   const openResume = (id) => navigate(`/resumes/${id}`)
+  const createFromPersona = async () => {
+    if (creatingFromPersona) return
+    setCreatingFromPersona(true)
+    try {
+      const { data } = await api.post('/resumes/from-persona', {})
+      window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
+      window.dispatchEvent(new CustomEvent('jn:counts-changed'))
+      navigate(`/resumes/${data.id}`)
+    } catch (e) {
+      pushToast({ kind: 'error', msg: e?.response?.data?.detail || 'Could not create resume from Persona' })
+      setCreatingFromPersona(false)
+    }
+  }
   const searching = q.trim().length > 0
   useEffect(() => { setResLimit(PAGE) }, [q])
   useEffect(() => { setArchLimit(PAGE) }, [showArchived])
@@ -151,6 +165,9 @@ export default function V2Resumes() {
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
           <SearchInput variant="underline" width="300px" value={q} onChange={(v) => { setQ(v); setShowArchived(false) }}
             placeholder="Search bases, copies, archived…" ariaLabel="Search resumes" />
+          <Button variant="secondary" busy={creatingFromPersona} onClick={createFromPersona}>
+            {creatingFromPersona ? 'Creating…' : 'Create a Resume with Persona'}
+          </Button>
           <Button onClick={() => setAddOpen(true)}>+ New resume</Button>
         </div>
       </HeaderRow>

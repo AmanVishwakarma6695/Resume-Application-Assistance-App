@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useNavigate } from 'react-router-dom'
 import api, { writeHeaders } from '../api'
 import { useToasts, ToastStack } from '../Toast'
 import { useSettled, NBSP } from '../hooks'
@@ -141,6 +142,7 @@ function ColumnHead({ title, help }) {
 }
 
 export default function Persona() {
+  const navigate = useNavigate()
   const [p, setP] = useState(null)
   const [saved, setSaved] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -267,13 +269,14 @@ export default function Persona() {
       flash()
       window.dispatchEvent(new CustomEvent('jn:counts-changed'))
       window.dispatchEvent(new CustomEvent('jn:resumes-changed'))
+      navigate('/resumes')
     } catch (e) {
       console.error('persona saveAll', e)
       pushToast({ kind: 'error', msg: 'Could not save your changes' + (typeof e?.response?.data?.detail === 'string' ? ' — ' + e.response.data.detail : '') })
     } finally {
       setSaving(false)
     }
-  }, [p, qa, saving, flash, pushToast])
+  }, [p, qa, saving, flash, pushToast, navigate])
   // the removal toast fires up to 5s later, so re-insert into the list as it is
   // *then* rather than the one captured when the ✕ was clicked
   const qaRef = useRef(qa)

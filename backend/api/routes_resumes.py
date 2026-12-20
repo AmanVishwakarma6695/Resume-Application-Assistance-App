@@ -871,6 +871,91 @@ def create_resume(body: dict, db: Session = Depends(get_db)):
     return _resume_to_dict(resume, include_json_data=True)
 
 
+def _header_from_persona_contact(contact: dict, existing_header: dict) -> dict:
+    """Fill missing resume header fields from persona.contact without overwriting explicit header values."""
+    header = dict(existing_header) if isinstance(existing_header, dict) else {}
+    c = contact if isinstance(contact, dict) else {}
+
+    if not str(header.get("name") or "").strip():
+        full = " ".join(p for p in (str(c.get("first_name") or "").strip(), str(c.get("last_name") or "").strip()) if p)
+        if full:
+            header["name"] = full
+
+    items = list(header.get("contact_items") or []) if isinstance(header.get("contact_items"), list) else []
+    if not items:
+        if c.get("email"):
+            items.append({"text": str(c["email"]).strip(), "url": f"mailto:{str(c['email']).strip()}"})
+        if c.get("phone"):
+            items.append({"text": str(c["phone"]).strip(), "url": f"tel:{str(c['phone']).strip()}"})
+        loc = ", ".join(str(c.get(k) or "").strip() for k in ("city", "state", "country") if str(c.get(k) or "").strip())
+        if loc:
+            items.append({"text": loc, "url": ""})
+        for key in ("linkedin", "github", "portfolio"):
+            val = str(c.get(key) or "").strip()
+            if val:
+                items.append({"text": val, "url": val if val.startswith(("http://", "https://")) else f"https://{val}"})
+        if items:
+            header["contact_items"] = items
+
+    return header
+
+
+def _persona_has_content(json_data: dict) -> bool:
+    if not isinstance(json_data, dict):
+        return False
+    header = json_data.get("header") or {}
+    if str(header.get("name") or "").strip() or (header.get("contact_items") or []):
+        return True
+    if str(json_data.get("summary") or "").strip():
+        return True
+    for k in ("experience", "education", "skills", "projects", "certifications"):
+        if json_data.get(k):
+            return True
+    return False
+
+
+@router.post("/from-persona", status_code=201)
+def create_resume_from_persona(body: Optional[dict] = None, db: Session = Depends(get_db)):
+    """Create a new base resume populated from the active account's Persona."""
+    import copy
+    from backend.accounts.owned import get_persona as _get_persona
+
+    body = body or {}
+    p = _get_persona(db)
+    raw = copy.deepcopy(p.resume_content or {}) if p else {}
+    raw["header"] = _header_from_persona_contact((p.contact or {}) if p else {}, raw.get("header") or {})
+    json_data = checked_json_data(raw)
+
+    if not _persona_has_content(json_data):
+        raise HTTPException(status_code=400, detail="Your Persona has no details yet — fill in Persona first")
+
+    requested = str_field(body, "name", required=False) if "name" in body else None
+    header_name = str((json_data.get("header") or {}).get("name") or "").strip()
+    base_name = requested or (f"{header_name} \u2014 Persona" if header_name else "Persona Resume")
+
+    existing_names = {r[0] for r in db.query(Resume.name).all()}
+    name = base_name
+    suffix = 2
+    while name in existing_names:
+        name = f"{base_name} ({suffix})"
+        suffix += 1
+
+    resume = Resume(
+        name=name,
+        is_base=True,
+        template=_default_template_id(db),
+        page_format="letter",
+        json_data=json_data,
+    )
+    db.add(resume)
+    db.commit()
+    db.refresh(resume)
+    _adopt_first_own_resume(db, resume)
+    from backend.api.routes_jobs import sync_jobs_for_resume_change
+    sync_jobs_for_resume_change(db, json_data=resume.json_data, trigger_scrape=True)
+    return _resume_to_dict(resume, include_json_data=True)
+
+
 def _adopt_first_own_resume(db, resume) -> None:
     """A new base résumé replaces the seeded sample for scoring (#63); see seed.adopt_first_own_resume."""
     from backend.seed import adopt_first_own_resume
