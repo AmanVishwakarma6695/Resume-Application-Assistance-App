@@ -360,3 +360,36 @@ def evaluate_job_match(title: str, company: str, description: str,
         "matched_skills": matched_skills[:8],
         "tracked_company": tracked_company,
     }
+
+
+def explain_job_match(
+    profile: ResumeProfile,
+    title: str,
+    company: str = "",
+    description: str = "",
+    *,
+    matchers: dict | None = None,
+) -> dict:
+    """Explainable compatibility breakdown between a job and the user's ResumeProfile."""
+    ev = evaluate_job_match(title, company, description, profile, matchers=matchers)
+    matched_low = {_canonical_skill_group(s) for s in ev["matched_skills"]}
+    missing = [s for s in (profile.skills or []) if _canonical_skill_group(s) not in matched_low][:6]
+
+    reasons = []
+    if ev["matched_roles"]:
+        reasons.append(f"Role alignment: {', '.join(ev['matched_roles'][:2])}")
+    if ev["matched_skills"]:
+        reasons.append(f"Matched {len(ev['matched_skills'])} key skill(s): {', '.join(ev['matched_skills'][:4])}")
+    if ev["tracked_company"]:
+        reasons.append("From a target company on your Companies list")
+    if not reasons:
+        reasons.append("Partial keyword overlap; run full AI scoring for detailed analysis")
+
+    return {
+        "score": ev["score"],
+        "matched": ev["matched"],
+        "matched_roles": ev["matched_roles"],
+        "matched_skills": ev["matched_skills"],
+        "missing_skills": missing,
+        "reasons": reasons,
+    }
