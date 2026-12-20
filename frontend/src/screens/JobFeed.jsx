@@ -1149,7 +1149,7 @@ export default function V2JobFeed() {
   const anaHint = anaCollapsed ? 'Show job details & analysis' : 'Hide job details & analysis — posting only'
   const dCached = cachedAvail   // hoisted above the frame effects, which need it too
   // T7-08: no job in any status under the other (default, empty) filters = never scraped into
-  const neverScraped = facetsOk && !dSearch && !searchId
+  const neverScraped = facetsOk && !dSearch && !searchId && !filters.resume_match
     && ['company', 'source', 'location', 'arrangement', 'link_kind', 'open_state'].every((k) => !(filters[k] || []).length)
     && filters.min_score === '' && !filters.min_salary && !filters.max_salary
     && Object.values(statusCounts).reduce((a, n) => a + (Number(n) || 0), 0) === 0
@@ -1400,7 +1400,13 @@ export default function V2JobFeed() {
                       </div>
                     // T7-08: an account with no jobs at all (a brand-new member) under the default
                     // Status·New filter has nothing to clear — it has not been scraped into yet
-                    : (neverScraped
+                    : (filters.resume_match
+                      ? <div style={{ padding: '48px 40px', textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>
+                          <Heading style={{ display: 'block', marginBottom: 6 }}>No jobs match your resume</Heading>
+                          No scraped roles matched your resume’s role titles or skills.{' '}
+                          <Link onClick={() => setF({ resume_match: false })}>Show all scraped jobs</Link>
+                        </div>
+                      : (neverScraped
                       ? <div data-empty="never-scraped" style={{ padding: '48px 40px', textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>
                           <Heading style={{ display: 'block', marginBottom: 6 }}>Nothing scraped yet</Heading>
                           {scrapeEvery > 0
@@ -1408,7 +1414,7 @@ export default function V2JobFeed() {
                             : 'Scheduled scraping is off — run a search or a company by hand. '}
                           Jobs come from your <a href="/searches" onClick={(e) => { e.preventDefault(); navigate('/searches') }}>Searches</a> and <a href="/companies" onClick={(e) => { e.preventDefault(); navigate('/companies') }}>Companies</a>.
                         </div>
-                      : <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>No jobs match.<br /><Link onClick={() => { setFilters(DEFAULTS); setSearch(''); setSearchId('') }}>Clear filters</Link></div>))
+                      : <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>No jobs match.<br /><Link onClick={() => { setFilters(DEFAULTS); setSearch(''); setSearchId('') }}>Clear filters</Link></div>)))
               : jobs.map((j, i) => {
                 const score = bestScore(j), nsc = scoredCount(j)
                 const badge = BADGE[j.status]
