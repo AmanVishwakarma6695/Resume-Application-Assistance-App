@@ -1089,7 +1089,7 @@ def cancel_search_session(search_session_id: str, db: Session = Depends(get_db))
 
 
 @router.post("/score-batch", status_code=202)
-async def score_jobs_batch(body: Optional[dict] = None, db: Session = Depends(get_db)):  # noqa: B008
+async def score_jobs_batch(body: dict | None = None, db: Session = Depends(get_db)):  # noqa: B008
     """Score multiple unscored (or specified) jobs against base resumes in the background."""
     from backend.analyzer.cv_scorer import score_single_job
     from backend.job_monitor import launch_background
