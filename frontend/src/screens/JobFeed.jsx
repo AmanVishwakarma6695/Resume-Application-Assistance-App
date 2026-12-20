@@ -1330,6 +1330,7 @@ export default function V2JobFeed() {
             /* ui: keep — compact match tile in Top 10 grid */
             <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', border: '1px solid var(--line-soft)', borderRadius: 'var(--radius-control)', background: 'var(--surface-2)' }}>
               <button type="button" onClick={() => navigate(`/feed?job=${match.id}`)} style={{ flex: 1, minWidth: 0, textAlign: 'left', padding: 0, border: 'none', background: 'transparent', color: 'var(--text)', cursor: 'pointer' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></button>
+              {/* ui: keep — compact remove control */}
               <button type="button" onClick={() => dismissTopMatch(match.id)} title="Remove from top matches" aria-label={`Remove ${match.title || 'match'}`} className="v2-x" style={{ flex: '0 0 auto', width: 20, height: 20, padding: 0, border: 'none', borderRadius: 'var(--radius-control)', background: 'transparent', color: 'var(--muted)', fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>✕</button>
             </div>
           ))}
