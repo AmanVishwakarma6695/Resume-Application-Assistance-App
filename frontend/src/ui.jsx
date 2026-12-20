@@ -489,7 +489,7 @@ export function Textarea({ value, defaultValue, onChange, placeholder, rows = 3,
 // Both take the accent on focus from theme.css — no ring either way. The boxed
 // variant matches Input/Select's 32px box; the underline variant is a visually
 // different control with its own 36.
-export function SearchInput({ value, onChange, placeholder = 'Search…', variant = 'boxed', width, invalid, ariaLabel, style, className }) {
+export function SearchInput({ value, onChange, onKeyDown, placeholder = 'Search…', variant = 'boxed', width, invalid, ariaLabel, style, className }) {
   const under = variant === 'underline'
   const field = under
     ? {
@@ -517,7 +517,7 @@ export function SearchInput({ value, onChange, placeholder = 'Search…', varian
           (the boxed field's rest border); this variant rests on --input-underline instead. */}
       <input type="text" value={value ?? ''} placeholder={placeholder} aria-label={ariaLabel || placeholder}
         aria-invalid={invalid ? 'true' : undefined} className={cx('v2-inset', under && 'v2-underline')}
-        onChange={onChange ? (e) => onChange(e.target.value, e) : undefined} style={field} />
+        onChange={onChange ? (e) => onChange(e.target.value, e) : undefined} onKeyDown={onKeyDown} style={field} />
     </span>
   )
 }

@@ -171,7 +171,18 @@ export default function V2JobFeed() {
   const apifyBoards = useApifyBoards()
   const [jobs, setJobs] = useState([])
   const [topMatches, setTopMatches] = useState([])
-  const [hideTopMatches, setHideTopMatches] = useState(false)
+  const [dismissedTopMatches, setDismissedTopMatches] = useState(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('jobnavigator_dismissed_top_matches') || '[]')) } catch { return new Set() }
+  })
+  const dismissTopMatch = (id) => {
+    setDismissedTopMatches((prev) => {
+      const next = new Set(prev)
+      next.add(id)
+      try { localStorage.setItem('jobnavigator_dismissed_top_matches', JSON.stringify([...next])) } catch { /* ignore */ }
+      return next
+    })
+  }
+  const visibleTopMatches = topMatches.filter((m) => !dismissedTopMatches.has(m.id))
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [firstLoaded, setFirstLoaded] = useState(false)   // the first /jobs page has answered
@@ -329,6 +340,14 @@ export default function V2JobFeed() {
   useEffect(() => { setNumDraft({ min_score: filters.min_score, min_salary: filters.min_salary, max_salary: filters.max_salary }) }, [filters.min_score, filters.min_salary, filters.max_salary])
   const numTimer = useRef(null)
   const setNum = (key, v) => { setNumDraft((p) => ({ ...p, [key]: v })); clearTimeout(numTimer.current); numTimer.current = setTimeout(() => setF({ [key]: v }), 400) }
+  const [searchSessionId, setSearchSessionId] = useState('')
+  const [showTopMatches, setShowTopMatches] = useState(false)
+  const [aiSession, setAiSession] = useState(null)
+  const [aiSearching, setAiSearching] = useState(false)
+  const aiPollRef = useRef(null)
+  const autoSearchTimerRef = useRef(null)
+  const lastLaunchedQueryRef = useRef('')
+  const fetchJobsRef = useRef(null)
   // The one filter set the list and every filter menu share. The default view is the
   // OPEN set (new + saved); skipped/applied/ignored need an explicit Status filter.
   const facetParams = useMemo(() => {
@@ -343,11 +362,11 @@ export default function V2JobFeed() {
     if (filters.min_score !== '') p.min_score = filters.min_score
     if (filters.min_salary) p.min_salary = Number(filters.min_salary) * 100000
     if (filters.max_salary) p.max_salary = Number(filters.max_salary) * 100000
-    if (filters.resume_match) p.resume_match = true
-    if (dSearch) p.title_search = dSearch
+    if (!searchSessionId && filters.resume_match) p.resume_match = true
+    if (searchSessionId) p.search_session_id = searchSessionId
     if (searchId) p.search_id = searchId
     return p
-  }, [filters, dSearch, searchId])
+  }, [filters, searchId, searchSessionId])
   // Read through a ref so `loadFacets` keeps one identity: it is a useSettled loader
   // and an effect dependency, and a new function each render would re-run both.
   const facetParamsRef = useRef(facetParams); facetParamsRef.current = facetParams
@@ -405,6 +424,96 @@ export default function V2JobFeed() {
     return () => window.removeEventListener('jn:resumes-changed', onResumesChanged)
   }, [loadTopMatches])
 
+  useEffect(() => () => {
+    clearInterval(aiPollRef.current)
+    clearTimeout(autoSearchTimerRef.current)
+  }, [])
+
+  const runAiSearch = async (overrideQuery) => {
+    const q = (typeof overrideQuery === 'string' ? overrideQuery : search).trim()
+    if (!q || aiSearching) return
+    clearTimeout(autoSearchTimerRef.current)
+    clearInterval(aiPollRef.current)
+    lastLaunchedQueryRef.current = q
+    setAiSearching(true)
+    try {
+      const { data } = await api.post('/jobs/search', { query: q })
+      const sid = data?.search_id
+      setAiSession(data)
+      if (sid) {
+        setSearchSessionId(sid)
+        if (filters.resume_match) setF({ resume_match: false })
+        aiPollRef.current = setInterval(async () => {
+          try {
+            const { data: st } = await api.get(`/jobs/search/${sid}`)
+            setAiSession(st)
+            if (st.total_stored > 0 && facetParamsRef.current.search_session_id === sid) {
+              fetchJobsRef.current?.()
+              refreshStats()
+            }
+            if (['COMPLETED', 'PARTIAL', 'FAILED', 'CANCELLED'].includes(st.status)) {
+              clearInterval(aiPollRef.current)
+              setAiSearching(false)
+              if (st.job_ids?.length) {
+                api.post('/jobs/score-batch', { job_ids: st.job_ids.slice(0, 25) }).catch(() => {})
+              }
+              if (facetParamsRef.current.search_session_id === sid) {
+                fetchJobsRef.current?.()
+              }
+              refreshStats()
+              loadTopMatches()
+              pushToast({
+                kind: st.status === 'FAILED' ? 'error' : 'success',
+                msg: st.status === 'CANCELLED'
+                  ? 'Live search cancelled'
+                  : `Live search ${st.status.toLowerCase()}: ${st.total_stored || 0} stored (${st.duplicates_removed || 0} duplicates removed)`,
+              })
+            }
+          } catch {
+            clearInterval(aiPollRef.current)
+            setAiSearching(false)
+          }
+        }, 1200)
+      } else {
+        setAiSearching(false)
+      }
+    } catch (e) {
+      pushToast({ kind: 'error', msg: e?.response?.data?.detail || 'AI search failed' })
+      setAiSearching(false)
+    }
+  }
+
+  // Auto-trigger live LLM + multi-source web search ~900ms after typing a role,
+  // instead of querying the local DB on every keystroke.
+  useEffect(() => {
+    clearTimeout(autoSearchTimerRef.current)
+    const q = search.trim()
+    if (!q) {
+      lastLaunchedQueryRef.current = ''
+      setSearchSessionId('')
+      return
+    }
+    if (q !== lastLaunchedQueryRef.current) {
+      setSearchSessionId('')
+    }
+    if (q.length < 2 || q === lastLaunchedQueryRef.current) return
+    autoSearchTimerRef.current = setTimeout(() => {
+      runAiSearch(q)
+    }, 900)
+    return () => clearTimeout(autoSearchTimerRef.current)
+  }, [search])
+
+  const cancelAiSearch = async () => {
+    const sid = aiSession?.search_id
+    if (!sid) return
+    try {
+      await api.post(`/jobs/search/${sid}/cancel`)
+      clearInterval(aiPollRef.current)
+      setAiSearching(false)
+      setAiSession((prev) => (prev ? { ...prev, status: 'CANCELLED', cancelled: true } : prev))
+    } catch { /* ignore */ }
+  }
+
   // Warm start: header counters and facet lists paint from cache, then reconcile (rail's .15s fade)
   // once facets and the first page of jobs have both answered.
   const headReady = facetsReady && firstLoaded
@@ -460,6 +569,7 @@ export default function V2JobFeed() {
     setLoading(false)
     setFirstLoaded(true)   // the header's `total` is real from here on
   }, [buildParams, pushToast])
+  fetchJobsRef.current = fetchJobs
   useEffect(() => { fetchJobs() }, [fetchJobs])
 
   // append next page (infinite scroll + refill after triage drains the list)
@@ -1164,6 +1274,17 @@ export default function V2JobFeed() {
           <span style={{ fontSize: 13, lineHeight: '20px', color: 'var(--muted)', ...headStyle }}>{head ? `${head.total} open roles · ${head.arrived} arrived today · ${head.unscored} not yet scored` : loadError ? DASH : NBSP}</span>
         </div>
         <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Button
+            variant={showTopMatches ? 'primary' : 'secondary'}
+            onClick={() => {
+              const next = !showTopMatches
+              setShowTopMatches(next)
+              if (next) loadTopMatches()
+            }}
+            title="Show or hide your Top 10 matches ranked by your resume"
+          >
+            {showTopMatches ? 'Top 10 matches · On' : 'Top 10 matches'}
+          </Button>
           {head && head.unscored > 0 && cannotScore && <Helper style={headStyle}>{NO_BASES_HINT}</Helper>}
           {head && head.unscored > 0 && <Button variant="ai" disabled={cannotScore} onClick={cannotScore ? undefined : openRescoreBulk} title={cannotScore ? NO_BASES_HINT : 'Pick resumes + depth, then score every unscored job'} style={headStyle}>Score {head.unscored} unscored jobs</Button>}
           {topApplyJobs.length > 0 && (
@@ -1174,23 +1295,64 @@ export default function V2JobFeed() {
         </div>
       </HeaderRow>
 
-      {!hideTopMatches && topMatches.length > 0 && <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button><Button variant="secondary" size="sm" title="Hide top matches" ariaLabel="Hide top matches" onClick={() => setHideTopMatches(true)}>✕</Button></div>
+      {aiSession && (
+        <Card style={{ margin: '0 30px 14px 24px', padding: '10px 14px', display: 'flex', flexDirection: 'column', gap: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <Heading size={13} strong>AI Search · {aiSession.status}</Heading>
+            <span style={{ color: 'var(--muted)', fontSize: 12 }}>
+              {(aiSession.expanded_queries || []).join(' · ')}
+            </span>
+            <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--muted)' }}>
+              {aiSession.total_discovered || 0} discovered · {aiSession.duplicates_removed || 0} dupes · {aiSession.total_stored || 0} stored
+            </span>
+            {aiSearching ? (
+              <Button variant="secondary" size="sm" onClick={cancelAiSearch}>Cancel</Button>
+            ) : (
+              <Button variant="secondary" size="sm" ariaLabel="Dismiss AI search status" onClick={() => setAiSession(null)}>✕</Button>
+            )}
+          </div>
+          {aiSession.source_progress && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {Object.entries(aiSession.source_progress).map(([src, info]) => (
+                <Pill key={src} size="xs" on={info.status === 'completed'}>
+                  {src}: {info.status === 'completed' ? `${info.fetched} (${info.pages}p)` : info.status}
+                </Pill>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
+      {showTopMatches && (visibleTopMatches.length > 0 ? <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 7 }}>
-          {topMatches.map((match) => (
+          {visibleTopMatches.map((match) => (
             /* ui: keep — compact match tile in Top 10 grid */
-            <button key={match.id} type="button" onClick={() => navigate(`/feed?job=${match.id}`)} style={{ textAlign: 'left', padding: '8px 10px', border: '1px solid var(--line-soft)', borderRadius: 'var(--radius-control)', background: 'var(--surface-2)', color: 'var(--text)', cursor: 'pointer' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></button>
+            <div key={match.id} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 10px', border: '1px solid var(--line-soft)', borderRadius: 'var(--radius-control)', background: 'var(--surface-2)' }}>
+              <button type="button" onClick={() => navigate(`/feed?job=${match.id}`)} style={{ flex: 1, minWidth: 0, textAlign: 'left', padding: 0, border: 'none', background: 'transparent', color: 'var(--text)', cursor: 'pointer' }}><div style={{ fontSize: 12, fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.title || 'Untitled role'}</div><div style={{ color: 'var(--muted)', fontSize: 11, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{match.company || 'Unknown company'} · {match.best_cv_score != null ? `${Math.round(match.best_cv_score)}% fit` : 'Not scored'}</div></button>
+              <button type="button" onClick={() => dismissTopMatch(match.id)} title="Remove from top matches" aria-label={`Remove ${match.title || 'match'}`} className="v2-x" style={{ flex: '0 0 auto', width: 20, height: 20, padding: 0, border: 'none', borderRadius: 'var(--radius-control)', background: 'transparent', color: 'var(--muted)', fontSize: 11, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer' }}>✕</button>
+            </div>
           ))}
         </div>
-      </Card>}
+      </Card> : <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>No resume-matched jobs found yet. Score jobs or update your resume/persona.</span></Card>)}
 
       {/* filter bar */}
       <HeaderRow pad="0 30px 14px 24px" align="center" style={{ flexWrap: 'wrap', gap: 9, rowGap: 8 }}>
         {/* the clear ✕ rides in this relative wrapper, over SearchInput's box */}
-        <div style={{ position: 'relative', flex: '0 0 auto', marginRight: 3, display: 'flex', alignItems: 'center' }}>
-          <SearchInput width="226px" value={search} onChange={setSearch} placeholder="Search titles…" ariaLabel="Search job titles" />
-          {search && <span onClick={() => setSearch('')} title="Clear search" className="v2-x" style={{ position: 'absolute', right: 8, width: 18, height: 18, borderRadius: 'var(--radius-control)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--muted)', cursor: 'pointer' }}>✕</span>}
+        <div style={{ flex: '0 0 auto', marginRight: 3, display: 'flex', alignItems: 'center', gap: 6 }}>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+            <SearchInput width="236px" value={search} onChange={setSearch}
+              onKeyDown={(e) => { if (e.key === 'Enter' && search.trim()) { e.preventDefault(); runAiSearch() } }}
+              placeholder="Search live jobs (press Enter)…" ariaLabel="Search live job titles" />
+            {search && <span onClick={() => setSearch('')} title="Clear search" className="v2-x" style={{ position: 'absolute', right: 8, width: 18, height: 18, borderRadius: 'var(--radius-control)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 10, color: 'var(--muted)', cursor: 'pointer' }}>✕</span>}
+          </div>
+          {search.trim() && <Button size="sm" variant="primary" busy={aiSearching} onClick={runAiSearch} title="Search live across all job sources with AI">{aiSearching ? 'Searching…' : 'Search'}</Button>}
         </div>
+        {searchSessionId && (
+          <Pill on onClick={() => setSearchSessionId('')} title="Showing jobs from this AI search — click to show all">
+            AI search<span style={{ fontSize: 11, opacity: 0.7 }}>✕</span>
+          </Pill>
+        )}
         {searchId && (
           <Pill on onClick={() => { setSearchId(''); setSearchParams({}, { replace: true }) }}
             title="Showing only jobs from this saved search — click to clear">
@@ -1401,6 +1563,11 @@ export default function V2JobFeed() {
                       </div>
                     // T7-08: an account with no jobs at all (a brand-new member) under the default
                     // Status·New filter has nothing to clear — it has not been scraped into yet
+                    : (aiSearching
+                      ? <div style={{ padding: '48px 40px', textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>
+                          <Heading style={{ display: 'block', marginBottom: 6 }}>Searching live jobs…</Heading>
+                          Querying LLM and all job sources for “{search.trim()}”. Results will appear as they arrive.
+                        </div>
                     : (filters.resume_match
                       ? <div style={{ padding: '48px 40px', textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>
                           <Heading style={{ display: 'block', marginBottom: 6 }}>No jobs match your resume</Heading>
@@ -1415,7 +1582,7 @@ export default function V2JobFeed() {
                             : 'Scheduled scraping is off — run a search or a company by hand. '}
                           Jobs come from your <a href="/searches" onClick={(e) => { e.preventDefault(); navigate('/searches') }}>Searches</a> and <a href="/companies" onClick={(e) => { e.preventDefault(); navigate('/companies') }}>Companies</a>.
                         </div>
-                      : <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>No jobs match.<br /><Link onClick={() => { setFilters(DEFAULTS); setSearch(''); setSearchId('') }}>Clear filters</Link></div>)))
+                      : <div style={{ padding: 40, textAlign: 'center', color: 'var(--muted)', fontSize: 13, lineHeight: '20px' }}>No jobs match.{dSearch ? <>{' '}<Link onClick={() => runAiSearch(dSearch)}>{aiSearching ? 'Searching with AI…' : `Find “${dSearch}” with AI`}</Link></> : null}<br /><Link onClick={() => { setFilters(DEFAULTS); setSearch(''); setSearchId(''); setSearchSessionId('') }}>Clear filters</Link></div>))))
               : jobs.map((j, i) => {
                 const score = bestScore(j), nsc = scoredCount(j)
                 const badge = BADGE[j.status]
