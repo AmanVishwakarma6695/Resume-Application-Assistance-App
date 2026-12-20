@@ -119,9 +119,73 @@ async def _fetch_h1bdata(name):
 
 
 async def _fetch_myvisajobs(name, h1b_slug=None):
-    # Kept as a separate source hook so deployments can add a slug/API adapter
-    # without changing cache or breaker behavior. The public page is optional.
-    return {"lca_count": 0, "approval_rate": 0, "median_salary": 0}
+    """Fetch H-1B LCA summary for a company from MyVisaJobs (with SSRF-safe GET)."""
+    from urllib.parse import quote_plus
+    from backend.scraper._shared.url_safety import safe_get, UnsafeURLError
+
+    slug = (h1b_slug or "").strip() or re.sub(r"[^a-z0-9]+", "-", str(name or "").lower()).strip("-")
+    if not slug:
+        return {"lca_count": 0, "approval_rate": 0, "median_salary": 0}
+    url = f"https://www.myvisajobs.com/Search_Visa_Sponsor.aspx?N={quote_plus(str(name or '').strip())}"
+    try:
+        response = await safe_get(url, timeout=12, headers={"User-Agent": "Mozilla/5.0"})
+    except (UnsafeURLError, httpx.HTTPError):
+        return {"lca_count": 0, "approval_rate": 0, "median_salary": 0}
+    if response.status_code == 429:
+        raise H1bRateLimited("rate limited by myvisajobs")
+    if response.status_code >= 400:
+        return {"lca_count": 0, "approval_rate": 0, "median_salary": 0}
+    soup = BeautifulSoup(response.text, "html.parser")
+    salaries = []
+    rows = 0
+    for tr in soup.select("table tr"):
+        cells = [c.get_text(" ", strip=True) for c in tr.select("td")]
+        if len(cells) < 3:
+            continue
+        rows += 1
+        for cell in cells:
+            for number in re.findall(r"\$?([0-9]{2,3}(?:,[0-9]{3})+|[0-9]{5,6})", cell):
+                value = int(number.replace(",", ""))
+                if 20000 <= value <= 1000000:
+                    salaries.append(value)
+                    break
+    return {
+        "lca_count": rows,
+        "approval_rate": 0.0,
+        "median_salary": int(statistics.median(salaries)) if salaries else 0,
+    }
+
+
+async def refresh_all_h1b(db=None):
+    """Refresh stale VisaCache rows for active companies across the install."""
+    from backend.models.db import Company, SessionLocal
+    from backend.accounts.context import unscoped
+
+    owns_db = db is None
+    if owns_db:
+        db = SessionLocal()
+    refreshed = 0
+    errors = 0
+    try:
+        with unscoped():
+            names = sorted({
+                c.name.strip()
+                for c in db.query(Company).filter(Company.active == True).all()
+                if c.name and c.name.strip()
+            })
+        for name in names:
+            try:
+                await resolve_company_h1b(db, name, allow_live=True, force=True)
+                refreshed += 1
+            except H1bRateLimited:
+                errors += 1
+                break
+            except Exception:
+                errors += 1
+        return {"status": "ok", "refreshed": refreshed, "errors": errors}
+    finally:
+        if owns_db:
+            db.close()
 
 
 async def fetch_company_h1b_data(name, h1b_slug=None):
