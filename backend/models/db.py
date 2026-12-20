@@ -218,6 +218,33 @@ class Search(AccountScoped, Base):
     created_at = Column(DateTime(timezone=True), default=utcnow)
 
 
+# ── Interactive Search Sessions ─────────────────────────────────────────────
+class SearchSession(AccountScoped, Base):
+    __tablename__ = "search_sessions"
+    __table_args__ = (Index("ix_search_sessions_acct_started", "account_id", text("started_at DESC")),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    account_id = _account_fk()
+    original_query = Column(String, nullable=False)
+    search_plan = Column(JSON, default=dict)
+    expanded_queries = Column(JSON, default=list)
+    selected_sources = Column(JSON, default=list)
+    status = Column(String, default="PENDING")  # PENDING | RUNNING | PARTIAL | COMPLETED | FAILED | CANCELLED
+    started_at = Column(DateTime(timezone=True), default=utcnow)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    total_discovered = Column(Integer, default=0)
+    total_fetched = Column(Integer, default=0)
+    total_normalized = Column(Integer, default=0)
+    duplicates_removed = Column(Integer, default=0)
+    total_stored = Column(Integer, default=0)
+    rejected_count = Column(Integer, default=0)
+    failed_connector_count = Column(Integer, default=0)
+    source_progress = Column(JSON, default=dict)
+    error_details = Column(JSON, default=list)
+    job_ids = Column(JSON, default=list)
+    cancelled = Column(Boolean, default=False)
+
+
 # ── Companies ────────────────────────────────────────────────────────────────
 class Company(AccountScoped, Base):
     __tablename__ = "companies"

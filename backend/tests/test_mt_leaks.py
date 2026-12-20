@@ -73,6 +73,7 @@ PARAM_MODELS = {
     "interview_id": "interview",
     "company_id": "company",
     "search_id": "search",
+    "search_session_id": "search_session",
     "run_id": "job_run",
     "batch_id": "job_run",          # a generate batch is a JobRun
     "resume_id": "resume",
@@ -151,7 +152,7 @@ def _resource_of(path):
 
 def _ids():
     return {k: uuid.uuid4() for k in (
-        "search", "company", "job", "job_new", "application", "interview", "resume", "tailored",
+        "search", "search_session", "company", "job", "job_new", "application", "interview", "resume", "tailored",
         "cover_letter", "tracer_link", "click", "tracer_link_cl", "click_cl", "activity", "llm", "job_run", "scrape_log",
         "location")}
 
@@ -165,6 +166,8 @@ def _seed(db, account_id, ids, text, token, persona_id):
         rows = [
             m.Search(id=ids["search"], name=f"Search {text}", search_mode="keyword",
                      search_term=text, sources=["indeed"], title_include_keywords=[text]),
+            m.SearchSession(id=ids["search_session"], original_query=text, status="COMPLETED",
+                            expanded_queries=[text], selected_sources=["himalayas"]),
             m.Company(id=ids["company"], name=co_name, scrape_urls=[f"https://{token}.example/{text}"],
                       notes=text, aliases=[f"alias {text}"], tier=1,
                       selected_resume_ids=[str(ids["resume"])]),
