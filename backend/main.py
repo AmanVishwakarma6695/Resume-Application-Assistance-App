@@ -1059,6 +1059,10 @@ SCHEDULE_NAMES = {
     "scrape_all": "Scrape all searches & companies",
     "job_cleanup": "Clean up stale skipped jobs",
     "auto_reject": "Auto-reject stale applications",
+    "email_check": "Check Gmail for application replies",
+    "telegram_digest": "Send daily Telegram digest",
+    "db_backup": "Back up PostgreSQL database",
+    "h1b_refresh": "Refresh H-1B visa cache",
 }
 
 
@@ -1528,7 +1532,7 @@ def get_stats_sankey():
         edges = Counter()
         node_names = set()
         for app in rows:
-            for item in (app.status_history or []):
+            for item in (app.status_transitions or []):
                 if not isinstance(item, dict):
                     continue
                 src = item.get("from") or item.get("from_status") or "created"

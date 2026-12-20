@@ -61,8 +61,15 @@ async def exchange_code(code: str, redirect_uri: str) -> dict:
     return resp.json()
 
 
-async def _get_access_token(db=None) -> str:
-    client_id, client_secret, refresh_token = _resolve_oauth_creds(db)
+async def _get_access_token() -> str:
+    client_id, client_secret, refresh_token = _resolve_oauth_creds()
+    if not refresh_token:
+        from backend.models.db import SessionLocal
+        s = SessionLocal()
+        try:
+            _, _, refresh_token = _resolve_oauth_creds(s)
+        finally:
+            s.close()
     if not refresh_token:
         return ""
     async with httpx.AsyncClient(timeout=15) as client:
@@ -198,7 +205,7 @@ async def check_emails():
 
     db = SessionLocal()
     try:
-        token = await _get_access_token(db)
+        token = await _get_access_token()
         if not token:
             return None
         processed = _load_processed_ids(db)
