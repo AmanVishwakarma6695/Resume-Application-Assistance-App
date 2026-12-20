@@ -212,16 +212,50 @@ async def _stream_claude(prompt, system, model, api_key, max_tokens, cached_pref
                 yield text
 
 
+async def _run_cli_subprocess(cmd: list[str], prompt_text: str, provider_label: str) -> dict:
+    """Execute a local subscription CLI runner (`claude`, `codex`, `agy`) and return normalized output."""
+    import asyncio
+    import shutil
+
+    exe = shutil.which(cmd[0])
+    if not exe:
+        raise NonRetryableLLMError(f"{provider_label} CLI ('{cmd[0]}') is not installed or on PATH")
+    proc = await asyncio.create_subprocess_exec(
+        exe, *cmd[1:],
+        stdin=asyncio.subprocess.PIPE,
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    stdout, stderr = await proc.communicate(input=prompt_text.encode("utf-8"))
+    if proc.returncode != 0:
+        err = stderr.decode("utf-8", errors="ignore").strip() or f"exit code {proc.returncode}"
+        raise RuntimeError(f"{provider_label} CLI failed: {err[:400]}")
+    text = stdout.decode("utf-8", errors="ignore").strip()
+    return {"text": text, "usage": {"input_tokens": 0, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}
+
+
 async def _call_claude_code(prompt, system, model, max_tokens, effort=""):
-    return await _call_openai(prompt, system, model, "claude-code", max_tokens)
+    combined = f"{system}\n\n{prompt}" if system else prompt
+    cmd = ["claude", "-p", "--output-format", "text"]
+    if model:
+        cmd += ["--model", model]
+    return await _run_cli_subprocess(cmd, combined, "Claude Code")
 
 
 async def _call_codex_cli(prompt, system, model, max_tokens, effort=""):
-    return await _call_openai(prompt, system, model, "codex-cli", max_tokens)
+    combined = f"{system}\n\n{prompt}" if system else prompt
+    cmd = ["codex", "exec"]
+    if model:
+        cmd += ["--model", model]
+    return await _run_cli_subprocess(cmd, combined, "Codex")
 
 
 async def _call_antigravity_cli(prompt, system, model, max_tokens):
-    return await _call_openai(prompt, system, model, "antigravity-cli", max_tokens)
+    combined = f"{system}\n\n{prompt}" if system else prompt
+    cmd = ["agy", "ask"]
+    if model:
+        cmd += ["--model", model]
+    return await _run_cli_subprocess(cmd, combined, "Antigravity")
 
 
 async def _dispatch(provider, model, api_key, prompt, system, max_tokens, cached_prefix=None, effort=""):
@@ -254,9 +288,25 @@ async def _dispatch(provider, model, api_key, prompt, system, max_tokens, cached
         fn = {"claude_code": _call_claude_code, "codex_cli": _call_codex_cli, "antigravity_cli": _call_antigravity_cli}[provider]
         return await (fn(combined, system, model, max_tokens) if provider == "antigravity_cli" else fn(combined, system, model, max_tokens, effort=effort))
     if provider == "ollama":
-        return await _call_openai(combined, system, model, api_key or "ollama", max_tokens, base_url=os.getenv("OLLAMA_BASE_URL", "http://localhost:11434/v1"))
+        db = SessionLocal()
+        try:
+            url = _get_setting(db, "ollama_base_url", "") or os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
+        finally:
+            db.close()
+        base = url.rstrip("/")
+        if not base.endswith("/v1"):
+            base = f"{base}/v1"
+        return await _call_openai(combined, system, model, api_key or "ollama", max_tokens, base_url=base)
     if provider == "lmstudio":
-        return await _call_openai(combined, system, model, "lm-studio", max_tokens, base_url=os.getenv("LMSTUDIO_BASE_URL", "http://localhost:1234/v1"), extra_body={"reasoning_effort": "none"})
+        db = SessionLocal()
+        try:
+            url = _get_setting(db, "lmstudio_base_url", "") or os.getenv("LMSTUDIO_BASE_URL", "http://localhost:1234/v1")
+        finally:
+            db.close()
+        base = url.rstrip("/")
+        if not base.endswith("/v1"):
+            base = f"{base}/v1"
+        return await _call_openai(combined, system, model, "lm-studio", max_tokens, base_url=base, extra_body={"reasoning_effort": "none"})
     raise ValueError(f"Unknown LLM provider: {provider}")
 
 
@@ -270,6 +320,7 @@ async def call_llm(prompt, system, max_tokens=1200, cached_prefix=None, provider
     finally:
         db.close()
     last = None
+    primary_err = None
     for config in [primary] + ([fallback] if fallback else []):
         current_model = config["model"]
         tried_models = {current_model}
@@ -281,6 +332,8 @@ async def call_llm(prompt, system, max_tokens=1200, cached_prefix=None, provider
                 raise
             except Exception as exc:
                 last = exc
+                if config is primary:
+                    primary_err = exc
                 status = getattr(exc, "status_code", None)
                 msg_low = str(exc).lower()
                 if config["provider"] == "gemini" and (status == 404 or "not found" in msg_low or "no longer available" in msg_low):
@@ -293,6 +346,11 @@ async def call_llm(prompt, system, max_tokens=1200, cached_prefix=None, provider
                     raise
                 if attempt < 3:
                     await asyncio.sleep(2 ** (attempt + 1))
+    if fallback and primary_err is not None and last is not None:
+        raise RuntimeError(
+            f"Primary ({primary['provider']}/{primary['model']}) failed: {primary_err}; "
+            f"Fallback ({fallback['provider']}/{fallback['model']}) failed: {last}"
+        ) from last
     raise last or RuntimeError("LLM call failed")
 
 
