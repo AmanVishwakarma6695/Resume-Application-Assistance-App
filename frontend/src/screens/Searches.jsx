@@ -835,7 +835,7 @@ export default function Searches() {
                   <span title="Jobs arrive from the browser extension — there is nothing to run or test"
                     style={{ flex: '0 0 169px', marginLeft: -11, display: 'flex', justifyContent: 'flex-end', alignItems: 'center', fontSize: 11, color: 'var(--muted)', whiteSpace: 'nowrap', cursor: 'help' }}>extension • passive capture</span>
                 ) : (
-                  <span style={{ flex: '0 0 169px', marginLeft: -11, display: 'flex', justifyContent: 'flex-end', gap: 3, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
+                  <span style={{ flex: '0 0 198px', marginLeft: -11, display: 'flex', justifyContent: 'flex-end', gap: 3, position: 'relative' }} onClick={(e) => e.stopPropagation()}>
                     {/* ui: keep — running-state box: these 25px pills are padded 0 9, and the running "Running" pill was measured at that width; canonical 0 10 would widen it 2px. */}
                     <Pill size="xs" line="inherit" disabled={!!cfgErr} onClick={() => runNow(s)}
                       title={cfgErr || (running[s.id] === 'waiting' ? 'Queued: another scrape is running, this one starts when it finishes' : spin ? 'Run in progress — the summary line updates when it finishes' : `Run ${s.name} now, outside the schedule`)}
@@ -851,6 +851,8 @@ export default function Searches() {
                         {testingId === s.id ? <Spinner /> : <FlaskGlyph size={11} />}Test
                       </Pill>
                     )}
+                    <IconButton size={25} line="inherit" onClick={() => remove(s)}
+                      title={`Remove ${s.name}`} ariaLabel={`Remove ${s.name}`}>✕</IconButton>
                     <IconButton size={25} line="inherit" on={menuFor === s.id}
                       onClick={() => setMenuFor(menuFor === s.id ? null : s.id)}
                       title="More actions" ariaExpanded={menuFor === s.id} ariaHaspopup="menu">⋯</IconButton>

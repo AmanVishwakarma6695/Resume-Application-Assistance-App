@@ -171,6 +171,7 @@ export default function V2JobFeed() {
   const apifyBoards = useApifyBoards()
   const [jobs, setJobs] = useState([])
   const [topMatches, setTopMatches] = useState([])
+  const [hideTopMatches, setHideTopMatches] = useState(false)
   const [total, setTotal] = useState(0)
   const [loading, setLoading] = useState(true)
   const [firstLoaded, setFirstLoaded] = useState(false)   // the first /jobs page has answered
@@ -1173,8 +1174,8 @@ export default function V2JobFeed() {
         </div>
       </HeaderRow>
 
-      {topMatches.length > 0 && <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button></div>
+      {!hideTopMatches && topMatches.length > 0 && <Card style={{ margin: '0 30px 14px 24px', padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: 9 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><Heading size={14} strong>Top 10 matches</Heading><span style={{ color: 'var(--muted)', fontSize: 12 }}>ranked from your latest resume scores</span><Button variant="secondary" size="sm" style={{ marginLeft: 'auto' }} onClick={() => setSortBy('score')}>View in feed</Button><Button variant="secondary" size="sm" title="Hide top matches" ariaLabel="Hide top matches" onClick={() => setHideTopMatches(true)}>✕</Button></div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(190px,1fr))', gap: 7 }}>
           {topMatches.map((match) => (
             /* ui: keep — compact match tile in Top 10 grid */
