@@ -70,7 +70,7 @@ def _llm_keys() -> list:
 
 # (id, label, scope, default mode, Settings-screen sections it appears in, keys)
 _SECTIONS = [
-    ("feed", "Feed", POLICY, OWN, ["appearance"], ["feed_zoom_floater"]),
+    ("feed", "Feed", POLICY, OWN, ["appearance"], ["feed_zoom_floater", "ui_theme", "ui_color_mode"]),
     ("models", "AI", POLICY, INHERIT, ["models"], _llm_keys()),
     ("scoring", "Scoring behavior", POLICY, INHERIT, ["scoring"], [
         "scoring_default_depth", "on_save_action",
@@ -80,12 +80,16 @@ _SECTIONS = [
     ("limits", "Parallel limits", OWNER_ONLY, INHERIT, ["scoring", "tailoring", "scheduler"], [
         "scoring_max_concurrent", "tailoring_max_concurrent", "scrape_max_concurrent"]),
     ("tailoring", "Résumé & tailoring", POLICY, INHERIT, ["tailoring"], [
-        "cv_tailor_prompt", "persona_tailor_prompt", "tailor_auto_quick_score", "resume_template"]),
+        "cv_tailor_prompt", "persona_tailor_prompt", "tailor_auto_quick_score", "resume_template",
+        "tracer_links_enabled", "tracer_links_base_url", "tracer_links_url_style"]),
     ("letters", "Cover letters", POLICY, INHERIT, ["letters"], [
         "cover_letter_default_voice", "cover_letter_voice_presets", "cover_letter_prompt",
         "cover_letter_template"]),
     ("notifications", "Notifications", POLICY, OWN, ["notifications"], [
-        "telegram_enabled", "telegram_chat_id", "digest_cron", "email_check_interval_minutes"]),
+        "telegram_enabled", "telegram_chat_id", "telegram_bot_mode", "telegram_bot_token",
+        "telegram_webhook_secret", "telegram_own_webhook_secret", "digest_cron",
+        "email_check_interval_minutes", "email_llm_enabled", "email_llm_provider",
+        "email_llm_model", "gmail_refresh_token", "gmail_token_status", "gmail_processed_ids"]),
     ("last_templates", "Last picked templates", OWN_ALWAYS, OWN, [], ["resume_last_template", "cover_letter_last_template"]),
     ("autofill", "Autofill", POLICY, INHERIT, ["autofill"], [
         "autofill_default_length", "autofill_prompt", "autofill_field_patterns",
@@ -93,7 +97,7 @@ _SECTIONS = [
     ("prep", "Interview prep", POLICY, INHERIT, ["prep"], ["prep_ask", "prep_include"]),
     ("scheduler", "Scheduler", POLICY, INHERIT, ["scheduler"], [
         "scrape_interval_minutes", "job_archive_after_days",
-        "auto_reject_after_days", "reject_cron", "cleanup_cron"]),
+        "auto_reject_after_days", "reject_cron", "cleanup_cron", "backup_cron", "h1b_cron"]),
     ("exclude", "Global exclude", POLICY, OWN, ["exclude"], [
         "body_exclusion_phrases", "title_exclude_global", "company_exclude_global", "job_countries_allowed"]),
     ("dedup", "Dedup tracking params", OWNER_ONLY, INHERIT, ["dedup"], ["dedup_tracking_params"]),

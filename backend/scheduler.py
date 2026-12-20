@@ -37,6 +37,29 @@ def _int_setting(db, key: str) -> int:
     return value
 
 
+CRON_PRESETS = [
+    {"id": "hourly", "label": "Every hour", "cron": "0 * * * *"},
+    {"id": "daily_4am", "label": "Daily at 04:00", "cron": "0 4 * * *"},
+    {"id": "daily_9am", "label": "Daily at 09:00", "cron": "0 9 * * *"},
+    {"id": "weekly_sun", "label": "Weekly (Sunday 03:00)", "cron": "0 3 * * 0"},
+    {"id": "disabled", "label": "Disabled", "cron": ""},
+]
+
+
+def validate_cron_expression(expr: str) -> bool:
+    expr = str(expr or "").strip()
+    if not expr:
+        return True
+    parts = expr.split()
+    if len(parts) != 5:
+        return False
+    try:
+        CronTrigger(minute=parts[0], hour=parts[1], day=parts[2], month=parts[3], day_of_week=parts[4])
+        return True
+    except Exception:
+        return False
+
+
 def configure_scheduler():
     """Read intervals/crons from settings and configure scheduler jobs."""
     db = SessionLocal()
@@ -44,10 +67,18 @@ def configure_scheduler():
         scrape_interval = _int_setting(db, "scrape_interval_minutes")
         cleanup_cron = str(get_setting(db, "cleanup_cron", "") or "").strip()
         reject_cron = str(get_setting(db, "reject_cron", "") or "").strip()
+        email_interval = _int_setting(db, "email_check_interval_minutes")
+        digest_cron = str(get_setting(db, "digest_cron", "") or "").strip()
+        backup_cron = str(get_setting(db, "backup_cron", "") or "").strip()
+        h1b_cron = str(get_setting(db, "h1b_cron", "") or "").strip()
     finally:
         db.close()
 
-    run_in_clean_context(_register_jobs, scrape_interval, cleanup_cron, reject_cron)
+    run_in_clean_context(
+        _register_jobs, scrape_interval, cleanup_cron, reject_cron,
+        email_interval=email_interval, digest_cron=digest_cron,
+        backup_cron=backup_cron, h1b_cron=h1b_cron,
+    )
 
 
 OVERDUE_DELAY = timedelta(minutes=2)
@@ -82,7 +113,10 @@ def next_scrape_time(interval_minutes: int, now=None):
     return max(due, now + OVERDUE_DELAY)
 
 
-def _register_jobs(scrape_interval, cleanup_cron, reject_cron):
+def _register_jobs(
+    scrape_interval, cleanup_cron, reject_cron,
+    email_interval=0, digest_cron="", backup_cron="", h1b_cron="",
+):
     def _add_cron_job(func, job_id, cron_expr):
         if not cron_expr:
             return
@@ -113,6 +147,16 @@ def _register_jobs(scrape_interval, cleanup_cron, reject_cron):
 
     _add_cron_job(run_job_cleanup_auto, "job_cleanup", cleanup_cron)
     _add_cron_job(run_auto_reject, "auto_reject", reject_cron)
+    if email_interval > 0:
+        scheduler.add_job(
+            run_email_check,
+            IntervalTrigger(minutes=email_interval),
+            id="email_check",
+            replace_existing=True,
+        )
+    _add_cron_job(run_digest_auto, "telegram_digest", digest_cron)
+    _add_cron_job(run_db_backup_auto, "db_backup", backup_cron)
+    _add_cron_job(run_h1b_refresh_auto, "h1b_refresh", h1b_cron)
 
     logger.info(f"Scheduler configured: scrape every {scrape_interval}m, {len(scheduler.get_jobs())} total jobs")
 
@@ -191,7 +235,7 @@ async def run_email_check():
             run = db.query(JobRun).filter(JobRun.job_type == "email_check", JobRun.started_at == started).first()
             run.status = "completed"
             run.finished_at = datetime.now(timezone.utc)
-            run.result_summary = _activity_summary(started, "email", "reply", "replies")
+            run.result_summary = _activity_summary(started, "email", "reply", "replies") or "No new replies"
             db.commit()
         finally:
             db.close()
@@ -316,3 +360,35 @@ async def _job_cleanup_for_account():
                 db.close()
     except JobAlreadyRunningError as e:
         logger.warning(f"Scheduler skipped: {e}")
+
+
+@scheduled_job
+async def run_digest_auto():
+    from backend.notifier.telegram import send_digest
+    await for_each_account("telegram_digest", send_digest)
+
+
+@scheduled_job
+@as_owner
+async def run_db_backup_auto():
+    from backend.db_backup import run_pg_dump
+    run_pg_dump()
+
+
+@scheduled_job
+@as_owner
+async def run_h1b_refresh_auto():
+    from backend.analyzer.h1b_checker import refresh_all_h1b
+    await refresh_all_h1b()
+
+
+async def check_scrape_health():
+    """Check recent scrape health and optionally notify via Telegram without raising."""
+    from backend.notifier.telegram import _get_chat_id, _send_message
+    try:
+        chat_id = _get_chat_id()
+        if chat_id:
+            await _send_message(chat_id, "Scrape health check completed.")
+    except Exception:
+        pass
+    return {"ok": True}

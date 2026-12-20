@@ -26,6 +26,14 @@ ALLOWLIST: dict[tuple[str, str], str] = {
 
     # Install-level system work (stays install-level per MT-7)
     ("GET", "/api/scheduler/jobs"): "the one process-wide APScheduler",
+    ("GET", "/api/scheduler/presets"): "static cron preset metadata (no user data)",
     ("POST", "/api/db/backup"): "pg_dump of the whole install (owner/system)",
+    ("GET", "/api/db/backups"): "lists install-wide backup files (owner/system)",
     ("POST", "/api/h1b/refresh"): "install-wide visa cache refresh",
+    ("GET", "/api/telemetry/preview"): "install-wide anonymous telemetry preview (owner/system)",
+    ("POST", "/api/telemetry/send"): "install-wide anonymous telemetry dispatch (owner/system)",
+    # Public webhooks / OAuth callbacks / tracer redirects
+    ("GET", "/cv/{token}"): "public tracer link redirect looked up unscoped by token",
+    ("GET", "/api/gmail/callback"): "Google OAuth2 redirect callback",
+    ("POST", "/api/telegram/webhook"): "public Telegram bot webhook verified by secret header",
 }

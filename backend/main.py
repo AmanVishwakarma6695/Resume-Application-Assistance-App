@@ -29,6 +29,9 @@ from backend.api.routes_autofill import router as autofill_router
 from backend.api.routes_llm import router as llm_router
 from backend.api.routes_generate_batch import router as generate_batch_router
 from backend.api.routes_accounts import router as accounts_router
+from backend.api.routes_gmail import router as gmail_router
+from backend.api.routes_telegram import router as telegram_router
+from backend.api.routes_tracer import public_router as tracer_public_router, api_router as tracer_api_router
 from backend.scraper._shared.link_kinds import job_link
 
 logging.basicConfig(level=logging.INFO)
@@ -165,7 +168,7 @@ from backend.accounts.context import owner_context, owner_unlocked, use_account,
 from backend.accounts import auth as acct_auth
 
 # Paths that NEVER require auth (exact or prefix match)
-_PUBLIC_PREFIXES = ("/health", "/docs", "/openapi.json", "/redoc", "/api/auth/set-session", "/api/auth/verify", "/api/auth/logout")
+_PUBLIC_PREFIXES = ("/health", "/docs", "/openapi.json", "/redoc", "/api/auth/set-session", "/api/auth/verify", "/api/auth/logout", "/cv", "/api/telegram/webhook", "/api/gmail/callback")
 _ACCOUNT_OPTIONAL = ("/api/auth/me", "/api/auth/accounts", "/api/auth/switch", "/api/auth/verify-pin")
 
 
@@ -696,6 +699,47 @@ app.include_router(autofill_router, prefix="/api")
 app.include_router(llm_router, prefix="/api")
 app.include_router(generate_batch_router, prefix="/api")
 app.include_router(accounts_router, prefix="/api")
+app.include_router(gmail_router, prefix="/api")
+app.include_router(telegram_router, prefix="/api")
+app.include_router(tracer_api_router, prefix="/api")
+app.include_router(tracer_public_router)
+
+
+@app.get("/api/db/backups", tags=["triggers"])
+def get_database_backups(_: None = Depends(acct_auth.require_owner)):
+    from backend.db_backup import list_backups
+    return {"backups": list_backups()}
+
+
+@app.get("/api/telemetry/preview", tags=["settings"])
+def preview_telemetry(_: None = Depends(acct_auth.require_owner)):
+    from backend.telemetry import build_telemetry_payload, telemetry_disabled
+    db = SessionLocal()
+    try:
+        return {"disabled_by_env": telemetry_disabled(), "payload": build_telemetry_payload(db)}
+    finally:
+        db.close()
+
+
+@app.post("/api/telemetry/send", tags=["triggers"])
+async def trigger_telemetry_send(_: None = Depends(acct_auth.require_owner)):
+    from backend.telemetry import send_telemetry
+    return await send_telemetry()
+
+
+@app.get("/api/scheduler/presets", tags=["scheduler"])
+def get_scheduler_presets():
+    from backend.scheduler import CRON_PRESETS
+    return {
+        "presets": CRON_PRESETS,
+        "fields": [
+            {"name": "minute", "range": "0-59"},
+            {"name": "hour", "range": "0-23"},
+            {"name": "day", "range": "1-31"},
+            {"name": "month", "range": "1-12"},
+            {"name": "day_of_week", "range": "0-6 (Sun=0)"},
+        ],
+    }
 
 # MCP is optional at import time so a stale image without the SDK still starts,
 # but when available it is mounted behind the same authentication middleware.
@@ -1448,6 +1492,56 @@ def get_stats_timeline(days: Annotated[int, Query(le=3650)] = 30):
             "new": r.new, "saved": r.saved, "applied": r.applied,
             "skipped": r.skipped, "filtered": r.filtered,
         } for r in rows]
+    finally:
+        db.close()
+
+
+@app.get("/api/stats/funnel", tags=["stats"], summary="Application stage funnel counts")
+def get_stats_funnel():
+    from backend.models.db import Application, Job
+    from sqlalchemy import func
+    db = SessionLocal()
+    try:
+        saved_jobs = db.query(func.count(Job.id)).filter(Job.status.in_(("saved", "applied"))).scalar() or 0
+        rows = db.query(Application.status, func.count(Application.id)).group_by(Application.status).all()
+        counts = {s: c for s, c in rows}
+        stages = [
+            {"stage": "saved", "count": saved_jobs},
+            {"stage": "applied", "count": counts.get("applied", 0)},
+            {"stage": "screening", "count": counts.get("screening", 0)},
+            {"stage": "interview", "count": counts.get("interview", 0)},
+            {"stage": "offer", "count": counts.get("offer", 0)},
+            {"stage": "rejected", "count": counts.get("rejected", 0)},
+        ]
+        return {"stages": stages}
+    finally:
+        db.close()
+
+
+@app.get("/api/stats/sankey", tags=["stats"], summary="Application status transition Sankey graph")
+def get_stats_sankey():
+    from backend.models.db import Application
+    from collections import Counter
+    db = SessionLocal()
+    try:
+        rows = db.query(Application).all()
+        edges = Counter()
+        node_names = set()
+        for app in rows:
+            for item in (app.status_history or []):
+                if not isinstance(item, dict):
+                    continue
+                src = item.get("from") or item.get("from_status") or "created"
+                dst = item.get("to") or item.get("to_status") or item.get("status")
+                if not dst:
+                    continue
+                edges[(src, dst)] += 1
+                node_names.add(src)
+                node_names.add(dst)
+        nodes = [{"name": n} for n in sorted(node_names)]
+        idx = {n["name"]: i for i, n in enumerate(nodes)}
+        links = [{"source": idx[s], "target": idx[d], "value": v} for (s, d), v in sorted(edges.items())]
+        return {"nodes": nodes, "links": links}
     finally:
         db.close()
 
